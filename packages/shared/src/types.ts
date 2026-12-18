@@ -912,3 +912,18 @@ export interface PrepaymentSimulation {
   interestSaved: number
   installmentsSaved: number
 }
+
+export interface SubscriptionSuggestion {
+  key: string
+  description: string
+  averageAmount: number
+  lastAmount: number
+  previousAmount: number | null
+  priceIncreasePct: number | null
+  dayOfMonth: number
+  months: string[]
+  categoryId: string | null
+  accountId: string | null
+  paymentMethod: string
+  chargedThisMonth: boolean
+}

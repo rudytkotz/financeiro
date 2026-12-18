@@ -3,6 +3,7 @@ import { db } from '../db/index.js'
 import { currentMonthISO, todayISO } from '../lib/dates.js'
 import { accounts, transactions } from '../db/schema.js'
 import { getBudgets } from './budgetService.js'
+import { findSubscriptions } from './subscriptionService.js'
 import { listGoals } from './goalService.js'
 import { listUnpaidInvoices, openInvoiceMonth, getInvoice } from './invoiceService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
@@ -128,6 +129,16 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
       kind: 'invoice',
       severity: 'info',
       message: `Fatura do ${card.name} ${when} com ${formatCurrency(inv.total)} (vence ${formatDay(inv.dueDate)}).`,
+    })
+  }
+
+  // --- Assinaturas que subiram de preço (cobrança deste mês) ---
+  for (const sub of await findSubscriptions(userId)) {
+    if (!sub.chargedThisMonth || !sub.priceIncreasePct || sub.previousAmount == null) continue
+    alerts.push({
+      kind: 'bill',
+      severity: 'info',
+      message: `"${sub.description}" subiu ${sub.priceIncreasePct.toLocaleString('pt-BR')}%: de ${formatCurrency(sub.previousAmount)} para ${formatCurrency(sub.lastAmount)}.`,
     })
   }
 
