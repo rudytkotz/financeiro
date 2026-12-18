@@ -190,6 +190,9 @@ export const accounts = pgTable(
     // Dependente dono da conta (ex: conta do filho). Nullable.
     dependentId: uuid('dependent_id'),
     archived: boolean('archived').notNull().default(false),
+    // Última conferência do saldo com o banco
+    reconciledAt: date('reconciled_at'),
+    reconciledBalance: bigint('reconciled_balance', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     userId: uuid('user_id').notNull().references(() => users.id),
   },

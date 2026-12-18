@@ -156,7 +156,9 @@ export async function listTransactions(params: ListTransactionsParams = {}, user
 
   // Total líquido de saídas: despesas somam, reembolsos e receitas subtraem
   // (receita é gravada positiva, então entra com o sinal invertido)
-  const total = result.reduce((sum, t) => sum + (t.kind === 'receita' ? -t.amount : t.amount), 0)
+  const total = result
+    .filter((t) => t.kind === 'despesa' || t.kind === 'receita')
+    .reduce((sum, t) => sum + (t.kind === 'receita' ? -t.amount : t.amount), 0)
 
   return { transactions: result, total }
 }

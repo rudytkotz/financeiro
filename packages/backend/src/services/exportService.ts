@@ -59,7 +59,7 @@ export async function exportTransactionsCsv(userId: string, month?: string): Pro
       csvField(r.date),
       csvField(r.description),
       csvField(formatAmount(r.amount)),
-      csvField(r.kind === 'receita' ? 'Receita' : 'Despesa'),
+      csvField(r.kind === 'receita' ? 'Receita' : r.kind === 'transfer' ? 'Transferência' : r.kind === 'ajuste' ? 'Ajuste' : 'Despesa'),
       csvField(r.paymentMethod),
       csvField(parcela),
       csvField(r.referenceMonth),

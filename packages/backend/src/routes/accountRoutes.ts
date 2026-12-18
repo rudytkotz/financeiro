@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { listAccounts, createAccount, updateAccount, deleteAccount, getAccountsSummary, getAccountsOverviewSummary } from '../services/accountService.js'
+import { listAccounts, createAccount, updateAccount, deleteAccount, getAccountsSummary, getAccountsOverviewSummary, reconcileAccount } from '../services/accountService.js'
 import { getInvoice, listInvoices, payInvoice } from '../services/invoiceService.js'
 import { getUserId } from '../lib/auth.js'
 import { parse } from '../lib/validation.js'
-import { createAccountSchema, updateAccountSchema, idParamSchema, invoiceQuerySchema, invoicesQuerySchema, payInvoiceSchema } from '../lib/schemas.js'
+import { createAccountSchema, updateAccountSchema, idParamSchema, invoiceQuerySchema, invoicesQuerySchema, payInvoiceSchema, reconcileSchema } from '../lib/schemas.js'
 
 const accountRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/accounts', async (request, reply) => {
@@ -56,6 +56,13 @@ const accountRoutes: FastifyPluginAsync = async (app) => {
     const { id } = parse(idParamSchema, request.params)
     const body = parse(payInvoiceSchema, request.body)
     return reply.send(await payInvoice(id, body, getUserId(request)))
+  })
+
+  // Conferir saldo com o banco: cria ajuste se houver diferença
+  app.post('/api/accounts/:id/reconcile', async (request, reply) => {
+    const { id } = parse(idParamSchema, request.params)
+    const { balance, date } = parse(reconcileSchema, request.body)
+    return reply.send(await reconcileAccount(id, balance, getUserId(request), date))
   })
 }
 

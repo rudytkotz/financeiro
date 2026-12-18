@@ -19,7 +19,7 @@ export interface Transaction {
   attachmentUrl: string | null     // comprovante (data URL ou link)
   attachmentName: string | null
   deletedAt: string | null         // soft delete (lixeira)
-  kind: 'despesa' | 'receita' | 'transfer'
+  kind: 'despesa' | 'receita' | 'transfer' | 'ajuste'
   recurringId: string | null
   purchaseId?: string | null
   paid: boolean                    // pago/recebido (false = a pagar / a receber)
@@ -173,6 +173,8 @@ export interface Account {
   parentAccountId: string | null // conta pai (cartão → conta corrente)
   dependentId: string | null     // dependente dono da conta
   archived: boolean
+  reconciledAt?: string | null      // última conferência com o banco
+  reconciledBalance?: number | null
   createdAt: string
   currentBalance: number       // centavos: só o que já foi pago/recebido
   projectedBalance: number     // centavos: atual ± o que está a pagar/receber até o fim do mês

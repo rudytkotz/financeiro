@@ -320,3 +320,8 @@ export const prepaymentSchema = z.object({
   date: dateISO.optional(),
   fromAccountId: uuid.nullable().optional(),
 })
+
+export const reconcileSchema = z.object({
+  balance: z.number().int().min(-99_999_999_999).max(99_999_999_999),
+  date: dateISO.optional(),
+})

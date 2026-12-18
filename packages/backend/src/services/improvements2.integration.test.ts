@@ -151,4 +151,18 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     const nw = await getNetWorthEvolution(userId, 1)
     expect(nw[0].debts).toBe(after2.balance)
   })
+
+  it('13: conferir saldo cria ajuste que não entra em gastos', async () => {
+    const { listAccounts, reconcileAccount } = await import('./accountService.js')
+    const { getDashboard } = await import('./dashboardService.js')
+    const before = (await listAccounts(userId)).find((a) => a.id === checking)!.currentBalance
+    const spentBefore = (await getDashboard(month, userId)).totalExpenses
+    const r = await reconcileAccount(checking, before - 1234, userId)
+    expect(r.adjustment).toBe(-1234)
+    expect(r.account.currentBalance).toBe(before - 1234)
+    expect(r.account.reconciledAt).toBe(today)
+    expect((await getDashboard(month, userId)).totalExpenses).toBe(spentBefore)
+    const again = await reconcileAccount(checking, before - 1234, userId)
+    expect(again.adjustment).toBe(0)
+  })
 })

@@ -124,7 +124,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   // Transferências (kind 'transfer') não entram na lista de despesas/receitas —
   // elas apenas movem dinheiro entre contas e têm sua própria visão.
   const rawTransactions = useMemo(
-    () => (transactionsData?.transactions ?? []).filter((t) => (t as { kind?: string }).kind !== 'transfer'),
+    () => (transactionsData?.transactions ?? []).filter((t) => !['transfer', 'ajuste'].includes((t as { kind?: string }).kind ?? '')),
     [transactionsData],
   )
   const { data: categories } = useCategories()
