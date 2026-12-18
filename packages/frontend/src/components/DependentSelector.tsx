@@ -7,12 +7,15 @@ interface DependentSelectorProps {
   transactionId: string
   currentDependentId: string | null
   dependents: Dependent[]
+  /** Classes do select (para casar com o estilo da tela). */
+  className?: string
 }
 
 export default function DependentSelector({
   transactionId,
   currentDependentId,
   dependents,
+  className,
 }: DependentSelectorProps) {
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [pendingDependentId, setPendingDependentId] = useState<string | null>(null)
@@ -63,9 +66,10 @@ export default function DependentSelector({
         value={currentDependentId ?? ''}
         onChange={handleChange}
         disabled={mutation.isPending}
-        className="w-full rounded border border-gray-300 bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+        aria-label="Dependente"
+        className={className ?? 'w-full rounded border border-gray-300 bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50'}
       >
-        <option value="">Nenhum</option>
+        <option value="">Pessoal</option>
         {dependents.map((dep) => (
           <option key={dep.id} value={dep.id}>
             {dep.name}

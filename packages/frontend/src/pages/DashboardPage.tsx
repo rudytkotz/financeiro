@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
-import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
-import { Link } from 'react-router-dom'
+import { Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
+import { Link, useNavigate } from 'react-router-dom'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useDependents } from '@/hooks/useDependents'
 import MonthPicker from '@/components/MonthPicker'
@@ -9,9 +9,8 @@ import { useCategories } from '@/hooks/useCategories'
 import { usePortfolioSummary } from '@/hooks/useInvestments'
 import { useFinancialHealth } from '@/hooks/useFinancialHealth'
 import { useAlerts } from '@/hooks/useAlerts'
-import { useIsNarrow } from '@/hooks/useMediaQuery'
 import { useSetIncome } from '@/hooks/useMutations'
-import { CreditCard, Smartphone, Wallet, Banknote, TrendingDown, TrendingUp, DollarSign, SlidersHorizontal, LineChart, PiggyBank, ArrowRight, Activity, Bell } from 'lucide-react'
+import { CreditCard, Smartphone, Wallet, Banknote, TrendingDown, TrendingUp, DollarSign, SlidersHorizontal, X, ChevronRight, LineChart, PiggyBank, ArrowRight, Activity, Bell } from 'lucide-react'
 import type { PortfolioSummary, FinancialHealth, Alert } from '@financeiro/shared'
 import { Line, ComposedChart } from 'recharts'
 
@@ -49,7 +48,7 @@ function formatMonthLabel(month: string): string {
 }
 
 export default function DashboardPage() {
-  const isNarrow = useIsNarrow()
+  const navigate = useNavigate()
   const [month, setMonth] = useState(getCurrentMonth)
   const [catDependentIds, setCatDependentIds] = useState<string[]>([])
   const [catPaymentMethod, setCatPaymentMethod] = useState('')
@@ -96,7 +95,9 @@ export default function DashboardPage() {
       {/* Alertas financeiros */}
       <AlertsBanner alerts={alerts} />
 
-      {isLoading && <p className="text-gray-500">Carregando...</p>}
+      {isLoading && (
+        <div className="flex justify-center py-16"><div className="h-7 w-7 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" /></div>
+      )}
 
       {isError && !isLoading && (
         <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -111,36 +112,17 @@ export default function DashboardPage() {
       )}
 
       {hasNoData && !isLoading && !isError && (
-        <p className="text-gray-500">Nenhum dado encontrado para este período.</p>
-      )}
-
-      {/* Telegram Bot info — always visible */}
-      <div className="rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 to-cyan-50 p-5 shadow-sm">
-        <div className="flex items-start gap-4">
-          <div className="rounded-xl bg-blue-500 p-3 shadow-md">
-            <svg className="h-6 w-6 text-white" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
-            </svg>
-          </div>
-          <div className="flex-1">
-            <h3 className="text-sm font-bold text-gray-800">Lance gastos pelo Telegram!</h3>
-            <p className="mt-1 text-xs text-gray-600 leading-relaxed">
-              Envie mensagens para o bot e lance transações sem abrir o app.
-            </p>
-            <div className="mt-3 space-y-1.5">
-              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">1.</span> Abra o bot: <a href="https://t.me/Riiquinho_bot" target="_blank" rel="noopener noreferrer" className="font-mono bg-white px-1.5 py-0.5 rounded text-blue-600 text-[10px] hover:underline">@Riiquinho_bot</a></p>
-              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">2.</span> Vincule: <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">/vincular seuusuario suasenha</span></p>
-              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">3.</span> Lance: <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">150,50 ifood</span> ou <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">pix 800 aluguel</span></p>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">💳 credito (padrão)</span>
-              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">📱 pix</span>
-              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">👛 deb</span>
-              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">💵 din</span>
-            </div>
+        <div className="rounded-xl border border-dashed border-gray-200 bg-white px-6 py-8 text-center">
+          <p className="text-sm font-semibold text-gray-700">Nada lançado neste mês ainda</p>
+          <p className="mt-1 text-xs text-gray-500">Comece lançando um gasto, importando uma fatura ou informando sua renda no cartão "Renda".</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link to="/transactions" className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">Lançar transação</Link>
+            <Link to="/import" className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Importar fatura</Link>
           </div>
         </div>
-      </div>
+      )}
+
+      <TelegramTip />
 
       {dashboard && !isLoading && (
         <>
@@ -210,11 +192,14 @@ export default function DashboardPage() {
           <InvestmentsOverview portfolio={portfolio} />
 
           {/* Charts row */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Gráfico de pizza — Distribuição por categoria */}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+            {/* Gastos — Distribuição por categoria */}
             <div className="rounded-xl border bg-white p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h2 className="text-base font-semibold text-gray-900">Gastos por categoria</h2>
+                <div>
+                  <h2 className="text-base font-semibold text-gray-900">Gastos por categoria</h2>
+                  <p className="text-[11px] text-gray-400">Clique numa categoria para ver as transações</p>
+                </div>
                 <div className="flex items-center gap-2">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                   {/* Filtro por dependente */}
@@ -242,29 +227,11 @@ export default function DashboardPage() {
               {(dashboard.expensesByCategory ?? []).length === 0 ? (
                 <p className="text-gray-500 text-sm">Nenhum dado disponível.</p>
               ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <PieChart>
-                    <Pie
-                      data={dashboard.expensesByCategory}
-                      dataKey="amount"
-                      nameKey="categoryName"
-                      cx="50%"
-                      cy="50%"
-                      outerRadius="75%"
-                      label={isNarrow
-                        ? ({ percentage }) => `${(percentage ?? 0).toFixed(0)}%`
-                        : ({ categoryName, percentage }) =>
-                            `${categoryName} (${(percentage ?? 0).toFixed(1)}%)`
-                      }
-                    >
-                      {(dashboard.expensesByCategory ?? []).map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={categoryColorMap.get(entry.categoryId) ?? CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value: number) => [formatCurrency(value), 'Valor']} />
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
+                <CategoryBars
+                  items={dashboard.expensesByCategory ?? []}
+                  colorFor={(id, i) => categoryColorMap.get(id ?? '') ?? CATEGORY_COLORS[i % CATEGORY_COLORS.length]}
+                  onSelect={(categoryId) => navigate('/transactions', { state: { month, categoryId, dependentIds: catDependentIds, paymentMethod: catPaymentMethod } })}
+                />
               )}
             </div>
 
@@ -298,13 +265,25 @@ export default function DashboardPage() {
           {/* Gastos por dependente */}
           {(dashboard.expensesByDependent ?? []).length > 0 && (
             <div className="rounded-xl border bg-white p-6 shadow-sm">
-              <h2 className="text-base font-semibold text-gray-900 mb-4">Gastos por dependente</h2>
+              <h2 className="text-base font-semibold text-gray-900">Gastos por dependente</h2>
+              <p className="mb-4 text-[11px] text-gray-400">Clique para ver as transações de cada um</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <button
+                  onClick={() => navigate('/transactions', { state: { month, dependentIds: [PERSONAL_ID] } })}
+                  className="group flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 text-left transition hover:border-violet-200 hover:bg-violet-50"
+                >
+                  <span className="text-sm font-medium text-gray-700">Pessoal</span>
+                  <span className="flex items-center gap-1 text-sm font-bold text-gray-900">{formatCurrency(dashboard.totalUserExpenses)}<ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-violet-500" /></span>
+                </button>
                 {(dashboard.expensesByDependent ?? []).map((dep) => (
-                  <div key={dep.dependentId} className="flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-4 py-3">
+                  <button
+                    key={dep.dependentId}
+                    onClick={() => navigate('/transactions', { state: { month, dependentIds: [dep.dependentId] } })}
+                    className="group flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 text-left transition hover:border-violet-200 hover:bg-violet-50"
+                  >
                     <span className="text-sm font-medium text-gray-700">{dep.dependentName}</span>
-                    <span className="text-sm font-bold text-gray-900">{formatCurrency(dep.amount)}</span>
-                  </div>
+                    <span className="flex items-center gap-1 text-sm font-bold text-gray-900">{formatCurrency(dep.amount)}<ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-violet-500" /></span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -555,5 +534,105 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
         </p>
       )}
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Dica do Telegram — pode ser fechada (fica salvo no navegador)
+// ---------------------------------------------------------------------------
+
+const TELEGRAM_TIP_KEY = 'dashboard_telegram_tip_hidden'
+
+function TelegramTip() {
+  const [hidden, setHidden] = useState(() => localStorage.getItem(TELEGRAM_TIP_KEY) === '1')
+  function setHiddenPersist(v: boolean) {
+    setHidden(v)
+    if (v) localStorage.setItem(TELEGRAM_TIP_KEY, '1')
+    else localStorage.removeItem(TELEGRAM_TIP_KEY)
+  }
+  if (hidden) {
+    return (
+      <button onClick={() => setHiddenPersist(false)} className="text-[11px] font-medium text-blue-600 hover:underline">
+        Como lançar gastos pelo Telegram?
+      </button>
+    )
+  }
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setHiddenPersist(true)}
+        aria-label="Fechar dica do Telegram"
+        title="Fechar"
+        className="absolute right-3 top-3 z-[1] rounded-lg p-1 text-gray-400 hover:bg-white hover:text-gray-600"
+      >
+        <X className="h-4 w-4" />
+      </button>
+      <div className="rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 to-cyan-50 p-5 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="rounded-xl bg-blue-500 p-3 shadow-md">
+            <svg className="h-6 w-6 text-white" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
+            </svg>
+          </div>
+          <div className="flex-1">
+            <h3 className="text-sm font-bold text-gray-800">Lance gastos pelo Telegram!</h3>
+            <p className="mt-1 text-xs text-gray-600 leading-relaxed">
+              Envie mensagens para o bot e lance transações sem abrir o app.
+            </p>
+            <div className="mt-3 space-y-1.5">
+              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">1.</span> Abra o bot: <a href="https://t.me/Riiquinho_bot" target="_blank" rel="noopener noreferrer" className="font-mono bg-white px-1.5 py-0.5 rounded text-blue-600 text-[10px] hover:underline">@Riiquinho_bot</a></p>
+              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">2.</span> Vincule: <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">/vincular seuusuario suasenha</span></p>
+              <p className="text-[11px] text-gray-500"><span className="font-semibold text-gray-700">3.</span> Lance: <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">150,50 ifood</span> ou <span className="font-mono bg-white px-1.5 py-0.5 rounded text-[10px]">pix 800 aluguel</span></p>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">💳 credito (padrão)</span>
+              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">📱 pix</span>
+              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">👛 deb</span>
+              <span className="inline-block rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] text-gray-500">💵 din</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Gastos por categoria — barras ordenadas, clicáveis
+// ---------------------------------------------------------------------------
+
+function CategoryBars({ items, colorFor, onSelect }: {
+  items: { categoryId: string | null; categoryName: string; amount: number; percentage: number }[]
+  colorFor: (categoryId: string | null, index: number) => string
+  onSelect: (categoryId: string) => void
+}) {
+  const sorted = [...items].sort((a, b) => b.amount - a.amount)
+  const max = sorted[0]?.amount ?? 0
+  return (
+    <ul className="space-y-1">
+      {sorted.map((c, i) => (
+        <li key={c.categoryId ?? i}>
+          <button
+            onClick={() => c.categoryId && onSelect(c.categoryId)}
+            className="group w-full rounded-lg px-2 py-1.5 text-left transition hover:bg-gray-50"
+          >
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ background: colorFor(c.categoryId, i) }} />
+                <span className="truncate font-medium text-gray-700">{c.categoryName}</span>
+              </span>
+              <span className="flex flex-shrink-0 items-center gap-2">
+                <span className="text-gray-400">{(c.percentage ?? 0).toFixed(0)}%</span>
+                <span className="font-semibold text-gray-900">{formatCurrency(c.amount)}</span>
+                <ChevronRight className="h-3.5 w-3.5 text-gray-300 group-hover:text-primary" />
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-full rounded-full bg-gray-100">
+              <div className="h-full rounded-full" style={{ width: `${max > 0 ? (c.amount / max) * 100 : 0}%`, background: colorFor(c.categoryId, i) }} />
+            </div>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

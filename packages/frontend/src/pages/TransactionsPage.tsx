@@ -20,7 +20,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, Trash2,
   CreditCard, Smartphone, Wallet, Banknote,
   Search, Filter, Plus, X,
-  ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users,
+  ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users, MoreHorizontal,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ImportSection } from './ImportPage'
@@ -82,16 +82,19 @@ type SortField = 'date' | 'description' | 'amount' | 'installment' | 'category' 
 type SortDir = 'asc' | 'desc'
 
 // ===========================================================================
-function TransactionsSection() {
+function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const location = useLocation()
-  const navState = location.state as { month?: string; accountId?: string } | null
+  // Outras telas (Painel, Contas) podem abrir esta já filtrada
+  const navState = location.state as {
+    month?: string; accountId?: string; categoryId?: string; dependentIds?: string[]; paymentMethod?: string
+  } | null
   const initialMonth = navState?.month ?? getCurrentMonth()
   const [month, setMonth] = useState(initialMonth)
-  const [categoryId, setCategoryId] = useState('')
+  const [categoryId, setCategoryId] = useState(navState?.categoryId ?? '')
   // Vários dependentes ao mesmo tempo; PERSONAL_ID = Pessoal (sem dependente). Vazio = todos.
-  const [dependentIds, setDependentIds] = useState<string[]>([])
+  const [dependentIds, setDependentIds] = useState<string[]>(navState?.dependentIds ?? [])
   const [accountId, setAccountId] = useState(navState?.accountId ?? '')
-  const [paymentMethodFilter, setPaymentMethodFilter] = useState('')
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState(navState?.paymentMethod ?? '')
   const [searchText, setSearchText] = useState('')
   const [sortField, setSortField] = useState<SortField>('date')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
@@ -104,11 +107,11 @@ function TransactionsSection() {
   const [deleteAllDialogOpen, setDeleteAllDialogOpen] = useState(false)
 
   const filterParams = useMemo(() => {
+    // Busca o mês inteiro; todos os filtros são aplicados aqui no frontend, para
+    // os painéis "Por categoria"/"Por dependente" continuarem mostrando o mês todo.
     const p: Record<string, string> = { month }
-    // __none__ (sem categoria) é filtrado no frontend, não enviado ao backend
-    if (categoryId && categoryId !== '__none__') p.categoryId = categoryId
     return p
-  }, [month, categoryId])
+  }, [month])
 
   const { data: transactionsData, isLoading } = useTransactions(filterParams)
   // Estabiliza a referência do array para não desestabilizar os useMemo abaixo.
@@ -136,10 +139,8 @@ function TransactionsSection() {
   // Filter + sort
   const transactions = useMemo(() => {
     let list = rawTransactions
-    if (categoryId === '__none__') {
-      // "Sem categoria" — filtrado no frontend
-      list = list.filter((t) => !t.categoryId)
-    }
+    if (categoryId === '__none__') list = list.filter((t) => !t.categoryId)
+    else if (categoryId) list = list.filter((t) => t.categoryId === categoryId)
     if (dependentIds.length > 0) {
       const selected = new Set(dependentIds)
       list = list.filter((t) => selected.has(t.dependentId ?? PERSONAL_ID))
@@ -233,6 +234,20 @@ function TransactionsSection() {
 
   const activeFilterCount = [categoryId, dependentIds.length > 0, accountId, paymentMethodFilter, searchText].filter(Boolean).length
 
+  // Filtros ativos em forma de "chips" removíveis
+  const activeChips = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = []
+    if (searchText.trim()) chips.push({ key: 'q', label: `Busca: "${searchText.trim()}"`, onRemove: () => setSearchText('') })
+    if (categoryId) chips.push({ key: 'cat', label: categoryId === '__none__' ? 'Sem categoria' : (categoryMap.get(categoryId) ?? 'Categoria'), onRemove: () => setCategoryId('') })
+    for (const id of dependentIds) {
+      const name = id === PERSONAL_ID ? 'Pessoal' : (dependents ?? []).find((d) => d.id === id)?.name ?? 'Dependente'
+      chips.push({ key: `dep-${id}`, label: name, onRemove: () => setDependentIds((prev) => prev.filter((x) => x !== id)) })
+    }
+    if (paymentMethodFilter) chips.push({ key: 'pm', label: getPm(paymentMethodFilter).label, onRemove: () => setPaymentMethodFilter('') })
+    if (accountId) chips.push({ key: 'acc', label: (accounts ?? []).find((a) => a.id === accountId)?.name ?? 'Conta', onRemove: () => setAccountId('') })
+    return chips
+  }, [searchText, categoryId, categoryMap, dependentIds, dependents, paymentMethodFilter, accountId, accounts])
+
   // Handlers
   const handleSort = useCallback((field: SortField) => {
     setSortField((prev) => {
@@ -282,37 +297,22 @@ function TransactionsSection() {
           <p className="text-xs text-gray-400 mt-0.5">Despesas e receitas do mês</p>
         </div>
         <div className="flex items-center gap-2">
-          {/* Total do mês — visível quando há transações */}
           {rawTransactions.length > 0 && (
-            <div className={`rounded-xl px-3 py-1.5 text-sm font-bold ${total < 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-800'}`}>
-              {formatCurrency(total)}
-            </div>
-          )}
-          {/* Exportar CSV do mês */}
-          {rawTransactions.length > 0 && (
-            <button
-              onClick={() => exportTransactionsCsv(month)}
-              title="Exportar transações do mês (CSV)"
-              aria-label="Exportar transações do mês"
-              className="rounded-xl border border-gray-200 bg-white p-2 text-gray-400 hover:bg-gray-50 hover:text-gray-600 transition active:scale-95"
-            >
-              <Download className="h-4 w-4" />
-            </button>
-          )}
-          {/* Excluir todas — fora do painel de filtros */}
-          {rawTransactions.length > 0 && (
-            <button
-              onClick={() => setDeleteAllDialogOpen(true)}
-              title="Excluir todas as transações do mês"
-              aria-label="Excluir todas as transações do mês"
-              className="rounded-xl border border-red-200 bg-white p-2 text-red-400 hover:bg-red-50 hover:text-red-600 transition active:scale-95"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <MoreMenu
+              items={[
+                { label: 'Exportar mês (CSV)', icon: Download, onClick: () => exportTransactionsCsv(month) },
+                { label: 'Excluir todas do mês', icon: Trash2, onClick: () => setDeleteAllDialogOpen(true), danger: true },
+              ]}
+            />
           )}
           <button onClick={handleOpenCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-md hover:bg-primary/90 transition active:scale-95">
-            <Plus className="h-4 w-4" /> Nova
+            className="hidden md:inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-md hover:bg-primary/90 transition active:scale-95">
+            <Plus className="h-4 w-4" /> Nova transação
+          </button>
+          {/* Celular: botão flutuante, sempre ao alcance do polegar */}
+          <button onClick={handleOpenCreate} aria-label="Nova transação"
+            className="md:hidden fixed right-4 bottom-20 z-20 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl active:scale-95 transition">
+            <Plus className="h-6 w-6" />
           </button>
         </div>
       </div>
@@ -344,25 +344,25 @@ function TransactionsSection() {
         <div className="space-y-3">
           {/* Summary row: despesas / reembolsos / líquido / sem categoria */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-l-4 border-l-red-300 bg-white px-4 py-3 shadow-sm">
+            <div className="rounded-xl border border-l-4 border-l-red-300 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Despesas</p>
-              <p className="mt-1 text-base font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
+              <p className="mt-0.5 text-sm sm:text-base font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
               <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) > 0).length} lançamentos</p>
             </div>
-            <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white px-4 py-3 shadow-sm">
+            <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Entradas</p>
-              <p className="mt-1 text-base font-bold text-emerald-600">{formatCurrency(Math.abs(totalRefunds))}</p>
+              <p className="mt-0.5 text-sm sm:text-base font-bold text-emerald-600">{formatCurrency(Math.abs(totalRefunds))}</p>
               <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) < 0).length} lançamentos</p>
             </div>
-            <div className={`rounded-xl border border-l-4 bg-white px-4 py-3 shadow-sm ${total >= 0 ? 'border-l-gray-300' : 'border-l-emerald-400'}`}>
+            <div className={`rounded-xl border border-l-4 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3 ${total >= 0 ? 'border-l-gray-300' : 'border-l-emerald-400'}`}>
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Líquido</p>
-              <p className={`mt-1 text-base font-bold ${total < 0 ? 'text-emerald-600' : 'text-gray-800'}`}>{formatCurrency(total)}</p>
+              <p className={`mt-0.5 text-sm sm:text-base font-bold ${total < 0 ? 'text-emerald-600' : 'text-gray-800'}`}>{formatCurrency(total)}</p>
               <p className="text-[10px] text-gray-400">{transactions.length} transações</p>
             </div>
-            <div className={`rounded-xl border border-l-4 bg-white px-4 py-3 shadow-sm cursor-pointer transition hover:bg-gray-50 ${categoryId === '__none__' ? 'ring-2 ring-amber-300' : ''} ${uncategorized > 0 ? 'border-l-amber-400' : 'border-l-gray-200'}`}
+            <div className={`rounded-xl border border-l-4 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3 cursor-pointer transition hover:bg-gray-50 ${categoryId === '__none__' ? 'ring-2 ring-amber-300' : ''} ${uncategorized > 0 ? 'border-l-amber-400' : 'border-l-gray-200'}`}
               onClick={() => uncategorized > 0 && setCategoryId(categoryId === '__none__' ? '' : '__none__')}>
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Sem categoria</p>
-              <p className={`mt-1 text-base font-bold ${uncategorized > 0 ? 'text-amber-600' : 'text-gray-400'}`}>{uncategorized}</p>
+              <p className={`mt-0.5 text-sm sm:text-base font-bold ${uncategorized > 0 ? 'text-amber-600' : 'text-gray-400'}`}>{uncategorized}</p>
               <p className="text-[10px] text-gray-400">transações</p>
             </div>
           </div>
@@ -460,6 +460,24 @@ function TransactionsSection() {
         </button>
       </div>
 
+      {/* ── FILTROS ATIVOS (chips) ── */}
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-gray-400">Mostrando {transactions.length} de {rawTransactions.length}:</span>
+          {activeChips.map((c) => (
+            <span key={c.key} className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 py-1 pl-2.5 pr-1 text-[11px] font-medium text-primary">
+              {c.label}
+              <button onClick={c.onRemove} aria-label={`Remover filtro ${c.label}`} className="rounded-full p-0.5 hover:bg-primary/10">
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          {activeChips.length > 1 && (
+            <button onClick={clearFilters} className="text-[11px] font-medium text-gray-500 hover:text-primary hover:underline">Limpar tudo</button>
+          )}
+        </div>
+      )}
+
       {/* ── FILTER PANEL ── */}
       {showFilters && (
         <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm animate-in fade-in slide-in-from-top-2 duration-200">
@@ -503,8 +521,21 @@ function TransactionsSection() {
       ) : transactions.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-2xl bg-gray-100 p-5 mb-4"><CreditCard className="h-10 w-10 text-gray-300" /></div>
-          <p className="text-sm font-semibold text-gray-500">Nenhuma transação</p>
-          <p className="text-xs text-gray-400 mt-1 max-w-[200px]">Importe uma fatura ou adicione manualmente</p>
+          {rawTransactions.length > 0 ? (
+            <>
+              <p className="text-sm font-semibold text-gray-500">Nenhuma transação com esses filtros</p>
+              <button onClick={clearFilters} className="mt-3 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Limpar filtros</button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-gray-500">Nenhuma transação neste mês</p>
+              <p className="text-xs text-gray-400 mt-1 max-w-[240px]">Lance um gasto ou receita, ou importe a fatura do cartão.</p>
+              <div className="mt-4 flex gap-2">
+                <button onClick={handleOpenCreate} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">Nova transação</button>
+                {onGoToImport && <button onClick={onGoToImport} className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Importar fatura</button>}
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <>
@@ -534,7 +565,7 @@ function TransactionsSection() {
           </div>
 
           {/* MOBILE CARDS */}
-          <div className="space-y-2.5 md:hidden">
+          <div className="space-y-2.5 pb-16 md:hidden">
             {transactions.map((t) => (
               <MobCard key={t.id} t={t} cats={categories ?? []} deps={dependents ?? []} accs={accounts ?? []}
                 onDesc={saveDesc} onCat={saveCat} onAmt={saveAmt} onPm={savePm} onAcc={saveAcc} onDel={handleOpenDelete} />
@@ -556,14 +587,21 @@ function TransactionsSection() {
 // ===========================================================================
 type TabKey = 'transactions' | 'search' | 'budget' | 'recurring' | 'import' | 'categories' | 'dependents'
 
-const TABS: { key: TabKey; label: string; icon: typeof ArrowLeftRight }[] = [
-  { key: 'transactions', label: 'Transações', icon: ArrowLeftRight },
-  { key: 'search', label: 'Buscar', icon: Search },
-  { key: 'budget', label: 'Orçamento', icon: Target },
-  { key: 'recurring', label: 'Recorrentes', icon: Repeat },
-  { key: 'import', label: 'Importar', icon: Upload },
-  { key: 'categories', label: 'Categorias', icon: Tag },
-  { key: 'dependents', label: 'Dependentes', icon: Users },
+// Abas agrupadas por assunto, para ficar claro onde está cada coisa
+const TAB_GROUPS: { title: string; tabs: { key: TabKey; label: string; icon: typeof ArrowLeftRight }[] }[] = [
+  { title: 'Lançamentos', tabs: [
+    { key: 'transactions', label: 'Transações', icon: ArrowLeftRight },
+    { key: 'search', label: 'Buscar', icon: Search },
+    { key: 'import', label: 'Importar', icon: Upload },
+  ] },
+  { title: 'Planejamento', tabs: [
+    { key: 'budget', label: 'Orçamento', icon: Target },
+    { key: 'recurring', label: 'Recorrentes', icon: Repeat },
+  ] },
+  { title: 'Cadastros', tabs: [
+    { key: 'categories', label: 'Categorias', icon: Tag },
+    { key: 'dependents', label: 'Dependentes', icon: Users },
+  ] },
 ]
 
 export default function TransactionsPage() {
@@ -573,28 +611,49 @@ export default function TransactionsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Abas — roláveis horizontalmente no mobile */}
-      <div className="-mx-1 overflow-x-auto px-1 scrollbar-hide">
-        <div className="flex items-center gap-1 rounded-xl border border-gray-100 bg-white p-1 shadow-sm w-max">
-          {TABS.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={cn(
-                'inline-flex flex-shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition sm:px-4',
-                tab === key
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'
-              )}
-            >
-              <Icon className="h-4 w-4 flex-shrink-0" />
-              {label}
-            </button>
+      {/* Celular: seletor de seção (cabe tudo sem rolar para o lado) */}
+      <div className="md:hidden">
+        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-400" htmlFor="tx-section">Seção</label>
+        <select id="tx-section" value={tab} onChange={(e) => setTab(e.target.value as TabKey)}
+          className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
+          {TAB_GROUPS.map((group) => (
+            <optgroup key={group.title} label={group.title}>
+              {group.tabs.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
+      {/* Computador: abas agrupadas */}
+      <div className="hidden md:block -mx-1 overflow-x-auto px-1 scrollbar-hide">
+        <div className="flex w-max items-end gap-3">
+          {TAB_GROUPS.map((group) => (
+            <div key={group.title}>
+              <p className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{group.title}</p>
+              <div className="flex items-center gap-1 rounded-xl border border-gray-100 bg-white p-1 shadow-sm">
+                {group.tabs.map(({ key, label, icon: Icon }) => (
+                  <button
+                    key={key}
+                    onClick={() => setTab(key)}
+                    aria-current={tab === key ? 'page' : undefined}
+                    className={cn(
+                      'inline-flex flex-shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition',
+                      tab === key
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'
+                    )}
+                  >
+                    <Icon className="h-4 w-4 flex-shrink-0" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       </div>
 
-      {tab === 'transactions' && <TransactionsSection />}
+      {tab === 'transactions' && <TransactionsSection onGoToImport={() => setTab('import')} />}
       {tab === 'search' && <SearchSection />}
       {tab === 'budget' && <BudgetsSection />}
       {tab === 'recurring' && <RecurringSection />}
@@ -678,12 +737,12 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
       </td>
       <td className="px-4 py-3">
         <select value={t.categoryId ?? ''} onChange={(e) => onCat(t.id, e.target.value, t.categoryId ?? '')}
-          className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10">
+          className="cell-select w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:opacity-50">
           <option value="">Sem categoria</option>
           {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </td>
-      <td className="px-4 py-3"><DependentSelector transactionId={t.id} currentDependentId={t.dependentId} dependents={deps} /></td>
+      <td className="px-4 py-3"><DependentSelector transactionId={t.id} currentDependentId={t.dependentId} dependents={deps} className="cell-select w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:opacity-50" /></td>
       <td className="px-4 py-3 text-center">
         <select value={(t as any).paymentMethod || 'credito'} onChange={(e) => onPm(t.id, e.target.value)}
           className={`rounded-full ${pm.bg} border ${pm.border} px-2.5 py-1 text-[10px] font-bold ${pm.color} cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 transition`}>
@@ -692,7 +751,7 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
       </td>
       <td className="px-4 py-3">
         <select value={t.accountId ?? ''} onChange={(e) => onAcc(t.id, e.target.value, t.accountId ?? '')}
-          className="w-full max-w-[150px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10">
+          className="max-w-[160px] cell-select w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:opacity-50">
           <option value="">Nenhuma</option>
           {cardAccs.length > 0 && (
             <optgroup label="Cartões de crédito">
@@ -707,7 +766,7 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
         </select>
       </td>
       <td className="px-2 py-3">
-        <button onClick={() => onDel(t)} className="rounded-lg p-1.5 text-gray-200 opacity-0 group-hover:opacity-100 hover:bg-red-50 hover:text-red-500 transition-all">
+        <button onClick={() => onDel(t)} aria-label="Excluir transação" title="Excluir" className="rounded-lg p-1.5 text-gray-300 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-50 hover:text-red-500 transition-all">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       </td>
@@ -771,8 +830,8 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
               <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-500">{t.kind === 'receita' ? 'Receita' : 'Reembolso'}</span>
             )}
           </div>
-          <button onClick={() => onDel(t)} className="rounded-lg p-1.5 text-gray-200 hover:text-red-500 hover:bg-red-50 transition">
-            <X className="h-4 w-4" />
+          <button onClick={() => onDel(t)} aria-label="Excluir transação" className="rounded-lg p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 transition">
+            <Trash2 className="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -809,9 +868,40 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
           )}
         </select>
         <div className="flex-1 min-w-0">
-          <DependentSelector transactionId={t.id} currentDependentId={t.dependentId} dependents={deps} />
+          <DependentSelector transactionId={t.id} currentDependentId={t.dependentId} dependents={deps}
+            className="w-full rounded-lg border border-violet-100 bg-violet-50 px-2 py-1.5 text-[11px] font-medium text-violet-700 focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
         </div>
       </div>
+    </div>
+  )
+}
+
+// ===========================================================================
+// Menu "⋯" com ações menos usadas (exportar, excluir tudo)
+// ===========================================================================
+function MoreMenu({ items }: { items: { label: string; icon: typeof Download; onClick: () => void; danger?: boolean }[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-label="Mais ações" aria-expanded={open} title="Mais ações"
+        className="rounded-xl border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition active:scale-95">
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div role="menu" className="absolute right-0 z-30 mt-1 w-56 overflow-hidden rounded-xl border border-gray-100 bg-white py-1 shadow-lg">
+            {items.map(({ label, icon: Icon, onClick, danger }) => (
+              <button key={label} role="menuitem" onClick={() => { setOpen(false); onClick() }}
+                className={cn('flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition',
+                  danger ? 'text-red-600 hover:bg-red-50' : 'text-gray-700 hover:bg-gray-50')}>
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }
