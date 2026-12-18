@@ -122,7 +122,7 @@ export interface FinancialHealth {
 
 // Alertas
 export interface Alert {
-  kind: 'budget' | 'bill' | 'goal'
+  kind: 'budget' | 'bill' | 'goal' | 'invoice'
   severity: 'info' | 'warning' | 'danger'
   message: string
 }

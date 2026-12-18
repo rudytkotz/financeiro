@@ -442,6 +442,19 @@ export const telegramLinks = pgTable('telegram_links', {
   chatId: varchar('chat_id', { length: 50 }).notNull().unique(),
   userId: uuid('user_id').notNull().references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  // Preferências de notificação (alertas diários, resumo semanal e mensal)
+  notifyDaily: boolean('notify_daily').notNull().default(true),
+  notifyWeekly: boolean('notify_weekly').notNull().default(true),
+  notifyMonthly: boolean('notify_monthly').notNull().default(true),
+})
+
+// ---------------------------------------------------------------------------
+// job_runs — última execução de cada rotina agendada (evita envio duplicado)
+// ---------------------------------------------------------------------------
+export const jobRuns = pgTable('job_runs', {
+  job: varchar('job', { length: 40 }).primaryKey(),
+  lastRun: varchar('last_run', { length: 10 }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 })
 
 // ---------------------------------------------------------------------------

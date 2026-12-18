@@ -13,6 +13,7 @@ import { createTransaction, listBills } from './transactionService.js'
 import { listAccounts } from './accountService.js'
 import { getCardUsage, listInvoices } from './invoiceService.js'
 import { getAlerts, formatAlertsMessage } from './alertService.js'
+import { buildDailyDigest } from './notificationService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
 
 // Referência ao bot em nível de módulo para permitir envio proativo de alertas
@@ -127,6 +128,7 @@ const HELP_TEXT =
   `• /mes — resumo do mês\n` +
   `• /contas — contas a pagar\n` +
   `• /alertas — alertas financeiros\n` +
+  `• /notificacoes — alertas automáticos e resumos\n` +
   `• /desfazer — apaga o último lançamento feito aqui\n\n` +
   `*Conta:* /vincular usuario senha · /desvincular · /status · /novasenha novaSenha`
 
@@ -272,6 +274,33 @@ export function startTelegramBot() {
       console.error('Telegram /alertas error:', err)
       void safeSend(bot, msg.chat.id, '❌ Erro ao buscar alertas. Tente novamente.')
     }
+  })
+
+  // /notificacoes — liga/desliga alertas diários, resumo semanal e mensal
+  bot.onText(/^\/notifica[cç](?:o|õ)es\b(.*)/i, async (msg: any, match: RegExpExecArray | null) => {
+    const chatId = String(msg.chat.id)
+    const [link] = await db.select().from(telegramLinks).where(eq(telegramLinks.chatId, chatId)).limit(1)
+    if (!link) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    const args = normalizeText(match?.[1] ?? '').split(' ').filter(Boolean)
+    const FIELDS: Record<string, 'notifyDaily' | 'notifyWeekly' | 'notifyMonthly'> = {
+      diario: 'notifyDaily', diarios: 'notifyDaily', alertas: 'notifyDaily',
+      semanal: 'notifyWeekly', semana: 'notifyWeekly',
+      mensal: 'notifyMonthly', mes: 'notifyMonthly',
+    }
+    if (args.length >= 2 && FIELDS[args[0]] && ['on', 'off', 'liga', 'desliga', 'sim', 'nao'].includes(args[1])) {
+      const value = ['on', 'liga', 'sim'].includes(args[1])
+      await db.update(telegramLinks).set({ [FIELDS[args[0]]]: value }).where(eq(telegramLinks.chatId, chatId))
+      ;(link as any)[FIELDS[args[0]]] = value
+    }
+    const st = (v: boolean) => (v ? '✅ ligado' : '⛔ desligado')
+    void safeSend(bot, msg.chat.id, [
+      '🔔 *Notificações automáticas*',
+      `• Alertas diários (8h): ${st(link.notifyDaily)}`,
+      `• Resumo semanal (domingo, 8h): ${st(link.notifyWeekly)}`,
+      `• Fechamento do mês (dia 1, 8h): ${st(link.notifyMonthly)}`,
+      '',
+      'Para mudar: `/notificacoes diario off`, `/notificacoes semanal on`, `/notificacoes mensal off`',
+    ].join('\n'), { parse_mode: 'Markdown' })
   })
 
   // /saldo — saldo atual e previsto das contas
@@ -578,30 +607,38 @@ export function startTelegramBot() {
   })
 }
 
-/**
- * Envia os alertas atuais para todos os usuários com chat do Telegram vinculado.
- * Só envia mensagem se houver ao menos um alerta (evita spam diário).
- * Retorna quantos usuários receberam alerta.
- *
- * Pode ser disparado por um agendador externo via `POST /api/alerts/dispatch`.
- */
-export async function dispatchAlertsToAllUsers(): Promise<{ notified: number }> {
-  if (!botInstance) return { notified: 0 }
+export type NotificationKind = 'daily' | 'weekly' | 'monthly'
 
+/**
+ * Envia uma mensagem montada por `build` para cada chat vinculado que aceita
+ * esse tipo de notificação. `build` devolve null quando não há nada a dizer.
+ */
+export async function dispatchToLinked(
+  kind: NotificationKind,
+  build: (userId: string) => Promise<string | null>,
+): Promise<{ notified: number }> {
+  if (!botInstance) return { notified: 0 }
+  const column = kind === 'daily' ? telegramLinks.notifyDaily : kind === 'weekly' ? telegramLinks.notifyWeekly : telegramLinks.notifyMonthly
   const links = await db
     .select({ chatId: telegramLinks.chatId, userId: telegramLinks.userId })
     .from(telegramLinks)
+    .where(eq(column, true))
 
   let notified = 0
   for (const link of links) {
     try {
-      const alerts = await getAlerts(link.userId)
-      if (alerts.length === 0) continue
-      await botInstance.sendMessage(Number(link.chatId), formatAlertsMessage(alerts), { parse_mode: 'Markdown' })
+      const text = await build(link.userId)
+      if (!text) continue
+      await safeSend(botInstance, Number(link.chatId), text, { parse_mode: 'Markdown' })
       notified++
     } catch (err) {
-      console.error('Falha ao enviar alertas para chat', link.chatId, err)
+      console.error(`Falha ao enviar notificação ${kind} para chat`, link.chatId, err)
     }
   }
   return { notified }
+}
+
+/** Alertas do dia para todos os vinculados (também via POST /api/alerts/dispatch). */
+export async function dispatchAlertsToAllUsers(): Promise<{ notified: number }> {
+  return dispatchToLinked('daily', buildDailyDigest)
 }

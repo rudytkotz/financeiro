@@ -1,13 +1,13 @@
 import { eq, and, sql, isNull, lte, asc } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO, todayISO } from '../lib/dates.js'
-import { budgets, categories, transactions } from '../db/schema.js'
+import { accounts, budgets, categories, transactions } from '../db/schema.js'
 import { listGoals } from './goalService.js'
-import { listUnpaidInvoices } from './invoiceService.js'
+import { listUnpaidInvoices, openInvoiceMonth, getInvoice } from './invoiceService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
 
 export interface Alert {
-  kind: 'budget' | 'bill' | 'goal'
+  kind: 'budget' | 'bill' | 'goal' | 'invoice'
   severity: 'info' | 'warning' | 'danger'
   message: string
 }
@@ -123,6 +123,25 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
       kind: 'bill',
       severity: daysUntil < 0 ? 'danger' : daysUntil <= 1 ? 'warning' : 'info',
       message: `Fatura do ${inv.accountName} (${formatCurrency(inv.remaining)}) ${when}.`,
+    })
+  }
+
+  // --- Fatura do cartão fechando nos próximos 2 dias ---
+  const cards = await db
+    .select({ id: accounts.id, name: accounts.name, closingDay: accounts.closingDay, dueDay: accounts.dueDay })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), eq(accounts.type, 'cartao'), eq(accounts.archived, false)))
+  for (const card of cards) {
+    if (!card.closingDay || !card.dueDay) continue
+    const inv = await getInvoice(card.id, openInvoiceMonth(card.closingDay, card.dueDay, today), userId)
+    if (inv.total <= 0) continue
+    const daysUntil = Math.round((Date.parse(`${inv.closingDate}T00:00:00Z`) - todayUtc) / 86_400_000)
+    if (daysUntil < 0 || daysUntil > 2) continue
+    const when = daysUntil === 0 ? 'fecha hoje' : daysUntil === 1 ? 'fecha amanhã' : `fecha em ${daysUntil} dias`
+    alerts.push({
+      kind: 'invoice',
+      severity: 'info',
+      message: `Fatura do ${card.name} ${when} com ${formatCurrency(inv.total)} (vence ${formatDay(inv.dueDate)}).`,
     })
   }
 
