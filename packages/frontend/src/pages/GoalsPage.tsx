@@ -95,12 +95,17 @@ export default function GoalsPage() {
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-2xl bg-gray-100 p-5 mb-4"><Target className="h-10 w-10 text-gray-300" /></div>
           <p className="text-sm font-semibold text-gray-500">Nenhuma meta ainda</p>
-          <p className="text-xs text-gray-400 mt-1">Crie uma meta para começar a juntar dinheiro com objetivo.</p>
+          <p className="text-xs text-gray-400 mt-1 max-w-[260px]">Ex.: reserva de emergência, viagem, troca de carro. Você acompanha quanto falta e quanto guardar por mês.</p>
+          {!showForm && (
+            <button onClick={() => setShowForm(true)} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
+              <Plus className="h-4 w-4" /> Criar primeira meta
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {(goals ?? []).map((goal) => (
-            <GoalCard key={goal.id} goal={goal} linkedAccountName={accountName(goal.accountId)} onDelete={() => deleteGoal.mutate(goal.id)} />
+            <GoalCard key={goal.id} goal={goal} linkedAccountName={accountName(goal.accountId)} onDelete={() => { if (confirm(`Excluir a meta "${goal.name}"? Os aportes registrados também serão apagados.`)) deleteGoal.mutate(goal.id) }} />
           ))}
         </div>
       )}

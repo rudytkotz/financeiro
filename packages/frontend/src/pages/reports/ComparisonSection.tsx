@@ -16,8 +16,9 @@ function label(ym: string) {
   return `${names[parseInt(m) - 1]} ${y}`
 }
 
-function Delta({ pct }: { pct: number | null }) {
-  if (pct === null) return <span className="text-gray-400">—</span>
+function Delta({ pct, isNew }: { pct: number | null; isNew?: boolean }) {
+  if (isNew) return <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600">novo</span>
+  if (pct === null) return <span className="text-gray-400" title="Sem dados do mês anterior">—</span>
   const up = pct > 0
   const flat = pct === 0
   const Icon = flat ? Minus : up ? ArrowUp : ArrowDown
@@ -46,7 +47,7 @@ export default function ComparisonSection() {
             <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Este mês</p>
               <p className="mt-1 text-xl font-bold text-gray-900">{fmt(data.currentTotal)}</p>
-              <div className="mt-1 flex items-center gap-1 text-[11px] text-gray-400">vs anterior <Delta pct={data.changePct} /></div>
+              <div className="mt-1 flex items-center gap-1 text-[11px] text-gray-400">vs anterior <Delta pct={data.changePct} isNew={data.previousTotal === 0 && data.currentTotal > 0} /></div>
             </div>
             <div className="rounded-2xl border border-l-4 border-l-gray-300 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Mês anterior</p>
@@ -61,21 +62,27 @@ export default function ComparisonSection() {
           </div>
 
           <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
-            <div className="border-b border-gray-50 px-4 py-2.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Por categoria</span>
+            <div className="flex items-center justify-between border-b border-gray-50 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+              <span>Por categoria</span>
+              <div className="flex flex-shrink-0 items-center gap-4">
+                <span className="hidden w-24 text-right sm:inline">Média {data.monthsAnalyzed}m</span>
+                <span className="hidden w-24 text-right sm:inline">Mês anterior</span>
+                <span className="w-24 text-right">Este mês</span>
+                <span className="w-14 text-right">Variação</span>
+              </div>
             </div>
             {data.categories.length === 0 ? (
               <p className="py-8 text-center text-sm text-gray-400">Sem despesas neste período.</p>
             ) : (
               <div className="divide-y divide-gray-50">
                 {data.categories.map((c) => (
-                  <div key={c.categoryId ?? 'none'} className="flex items-center justify-between px-4 py-3">
-                    <span className="text-sm font-medium text-gray-700">{c.categoryName}</span>
-                    <div className="flex items-center gap-4">
-                      <span className="text-xs text-gray-400 hidden sm:inline">méd {fmt(c.average)}</span>
-                      <span className="text-xs text-gray-400">ant {fmt(c.previous)}</span>
+                  <div key={c.categoryId ?? 'none'} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <span className="min-w-0 truncate text-sm font-medium text-gray-700">{c.categoryName}</span>
+                    <div className="flex flex-shrink-0 items-center gap-4">
+                      <span className="hidden w-24 text-right text-xs text-gray-400 sm:inline">{fmt(c.average)}</span>
+                      <span className="hidden w-24 text-right text-xs text-gray-500 sm:inline">{fmt(c.previous)}</span>
                       <span className="w-24 text-right text-sm font-bold text-gray-800">{fmt(c.current)}</span>
-                      <span className="w-14 text-right"><Delta pct={c.changePct} /></span>
+                      <span className="w-14 text-right"><Delta pct={c.changePct} isNew={c.previous === 0 && c.current > 0} /></span>
                     </div>
                   </div>
                 ))}

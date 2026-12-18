@@ -127,16 +127,16 @@ export default function DashboardPage() {
       {dashboard && !isLoading && (
         <>
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {/* Total gastos */}
-            <div className="rounded-xl border border-l-4 border-l-red-400 bg-white p-5 shadow-sm">
+            <div className="rounded-xl border border-l-4 border-l-red-400 bg-white p-3.5 sm:p-5 shadow-sm">
               <div className="flex items-center gap-2">
                 <div className="rounded-lg bg-red-50 p-2">
                   <TrendingDown className="h-5 w-5 text-red-500" />
                 </div>
                 <span className="text-sm font-medium text-gray-500">Total gastos</span>
               </div>
-              <p className="mt-3 text-2xl font-bold text-gray-900">{formatCurrency(dashboard.totalExpenses)}</p>
+              <p className="mt-2 sm:mt-3 text-lg sm:text-2xl font-bold text-gray-900">{formatCurrency(dashboard.totalExpenses)}</p>
               <p className="mt-1 text-xs text-gray-400">
                 Pessoal: {formatCurrency(dashboard.totalUserExpenses)}
               </p>
@@ -146,14 +146,14 @@ export default function DashboardPage() {
             <IncomeCard incomeAmount={incomeAmount} transactionIncome={transactionIncome} month={month} />
 
             {/* Saldo */}
-            <div className={`rounded-xl border border-l-4 bg-white p-5 shadow-sm ${balance >= 0 ? 'border-l-emerald-400' : 'border-l-red-400'}`}>
+            <div className={`rounded-xl border border-l-4 bg-white p-3.5 sm:p-5 shadow-sm ${balance >= 0 ? 'border-l-emerald-400' : 'border-l-red-400'}`}>
               <div className="flex items-center gap-2">
                 <div className={`rounded-lg p-2 ${balance >= 0 ? 'bg-emerald-50' : 'bg-red-50'}`}>
                   <DollarSign className={`h-5 w-5 ${balance >= 0 ? 'text-emerald-500' : 'text-red-500'}`} />
                 </div>
                 <span className="text-sm font-medium text-gray-500">Saldo</span>
               </div>
-              <p className={`mt-3 text-2xl font-bold ${balance >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+              <p className={`mt-2 sm:mt-3 text-lg sm:text-2xl font-bold ${balance >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                 {formatCurrency(balance)}
               </p>
               {incomeAmount > 0 && (
@@ -164,7 +164,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Gastos por forma de pagamento resumo */}
-            <div className="rounded-xl border border-l-4 border-l-primary/50 bg-white p-5 shadow-sm">
+            <div className="rounded-xl border border-l-4 border-l-primary/50 bg-white p-3.5 sm:p-5 shadow-sm">
               <div className="flex items-center gap-2 mb-3">
                 <div className="rounded-lg bg-primary/10 p-2">
                   <CreditCard className="h-5 w-5 text-primary" />
@@ -507,7 +507,7 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
   }
 
   return (
-    <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white p-5 shadow-sm">
+    <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white p-3.5 sm:p-5 shadow-sm">
       <div className="flex items-center gap-2">
         <div className="rounded-lg bg-green-100 p-2">
           <TrendingUp className="h-5 w-5 text-green-600" />
@@ -523,7 +523,7 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
           onChange={(e) => setDisplay(e.target.value)}
           onBlur={handleSave}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          className="w-full text-2xl font-bold text-gray-900 border-b border-transparent bg-transparent focus:border-green-500 focus:outline-none transition hover:border-gray-300"
+          className="w-full text-lg sm:text-2xl font-bold text-gray-900 border-b border-transparent bg-transparent focus:border-green-500 focus:outline-none transition hover:border-gray-300"
           aria-label="Valor da renda"
         />
       </div>

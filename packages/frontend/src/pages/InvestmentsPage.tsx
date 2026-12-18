@@ -219,21 +219,21 @@ export default function InvestmentsPage() {
           </div>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button onClick={() => setTaxModalOpen(true)}
+          <button onClick={() => setTaxModalOpen(true)} title="Resumo para a declaração de Imposto de Renda"
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <FileText className="h-4 w-4" /> IR
+            <FileText className="h-4 w-4" /> Relatório IR
           </button>
-          <button onClick={() => setTargetsModalOpen(true)}
+          <button onClick={() => setTargetsModalOpen(true)} title="Defina quanto quer ter em cada classe de ativo"
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Target className="h-4 w-4" /> Metas
+            <Target className="h-4 w-4" /> Alocação ideal
           </button>
-          <button onClick={() => setDividendModalOpen(true)}
+          <button onClick={() => setDividendModalOpen(true)} title="Registrar dividendos, JCP ou rendimentos recebidos"
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Coins className="h-4 w-4" /> Provento
+            <Coins className="h-4 w-4" /> Lançar provento
           </button>
           <button onClick={() => setRfModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Landmark className="h-4 w-4" /> Renda fixa
+            <Plus className="h-4 w-4" /> Renda fixa
           </button>
           <button onClick={() => setRvModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 shadow-sm transition active:scale-95">
@@ -447,7 +447,7 @@ export default function InvestmentsPage() {
               <Target className="h-4 w-4 text-blue-500" /> Rebalanceamento
             </h2>
             <button onClick={() => setTargetsModalOpen(true)} className="text-xs font-medium text-blue-600 hover:underline">
-              Editar metas
+              Editar alocação
             </button>
           </div>
           {!rebalance || rebalance.length === 0 ? (
@@ -514,7 +514,7 @@ export default function InvestmentsPage() {
           {loadingRv ? (
             <div className="flex justify-center py-8"><div className="h-6 w-6 animate-spin rounded-full border-[3px] border-emerald-200 border-t-emerald-500" /></div>
           ) : activeRv.length === 0 ? (
-            <EmptyState text='Nenhuma posição de renda variável. Clique em "Renda variável" para adicionar.' />
+            <EmptyState text="Você ainda não cadastrou ações, FIIs, ETFs ou cripto." actionLabel="Adicionar renda variável" onAction={() => setRvModalOpen(true)} />
           ) : rvByClass.length === 0 ? (
             <EmptyState text="Nenhum ativo nesta categoria." />
           ) : (
@@ -554,7 +554,7 @@ export default function InvestmentsPage() {
       )}
 
       {tab === 'rf' && (
-        <RfTable positions={rfPositions ?? []} loading={loadingRf}
+        <RfTable positions={rfPositions ?? []} loading={loadingRf} onAdd={() => setRfModalOpen(true)}
           accountNameById={accountNameById}
           onEdit={setEditRfInvestment}
           onDelete={(id, name) => { if (confirm(`Excluir ${name}?`)) deleteMutation.mutate(id) }} />
@@ -621,7 +621,7 @@ function RvTable({ positions, loading, onOperate, onEdit, onDelete, accountNameB
   onOperate: (p: RvPosition) => void; onEdit: (inv: Investment) => void; onDelete: (id: string, ticker: string) => void
 }) {
   if (loading) return <div className="flex justify-center py-8"><div className="h-6 w-6 animate-spin rounded-full border-[3px] border-emerald-200 border-t-emerald-500" /></div>
-  if (positions.length === 0) return <EmptyState text='Nenhuma posição de renda variável. Clique em "Renda variável" para adicionar.' />
+  if (positions.length === 0) return <EmptyState text="Nenhuma posição de renda variável." />
 
   return (
     <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-x-auto">
@@ -687,13 +687,14 @@ function RvTable({ positions, loading, onOperate, onEdit, onDelete, accountNameB
   )
 }
 
-function RfTable({ positions, loading, onEdit, onDelete, accountNameById }: {
+function RfTable({ positions, loading, onEdit, onDelete, accountNameById, onAdd }: {
+  onAdd?: () => void
   positions: Array<import('@financeiro/shared').RfPosition>; loading: boolean
   accountNameById: Map<string, string>
   onEdit: (inv: Investment) => void; onDelete: (id: string, name: string) => void
 }) {
   if (loading) return <div className="flex justify-center py-8"><div className="h-6 w-6 animate-spin rounded-full border-[3px] border-violet-200 border-t-violet-500" /></div>
-  if (positions.length === 0) return <EmptyState text='Nenhum investimento de renda fixa. Clique em "Renda fixa" para adicionar.' />
+  if (positions.length === 0) return <EmptyState text="Você ainda não cadastrou CDBs, Tesouro, LCI/LCA ou outros de renda fixa." actionLabel="Adicionar renda fixa" onAction={onAdd} />
 
   return (
     <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-x-auto">
@@ -758,11 +759,17 @@ function RfTable({ positions, loading, onEdit, onDelete, accountNameById }: {
   )
 }
 
-function EmptyState({ text }: { text: string }) {
+function EmptyState({ text, actionLabel, onAction }: { text: string; actionLabel?: string; onAction?: () => void }) {
   return (
-    <p className="text-sm text-gray-400 text-center py-8 rounded-2xl border border-dashed border-gray-200 bg-gray-50/50">
-      {text}
-    </p>
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-8 text-center">
+      <p className="text-sm text-gray-400">{text}</p>
+      {actionLabel && onAction && (
+        <button onClick={onAction}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-95">
+          <Plus className="h-4 w-4" /> {actionLabel}
+        </button>
+      )}
+    </div>
   )
 }
 
