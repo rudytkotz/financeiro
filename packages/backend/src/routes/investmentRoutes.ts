@@ -1,3 +1,5 @@
+import { listPriceAlerts, createPriceAlert, setPriceAlertActive, deletePriceAlert } from '../services/priceAlertService.js'
+import { listCurrentBonds } from '../services/tesouroService.js'
 import type { FastifyPluginAsync } from 'fastify'
 import {
   listInvestments,
@@ -61,6 +63,36 @@ const investmentRoutes: FastifyPluginAsync = async (app) => {
   })
 
   // Posições de renda fixa (com valor atualizado estimado via CDI)
+  // Tesouro Direto: títulos à venda hoje, com preço oficial
+  app.get('/api/investments/tesouro/bonds', async (_request, reply) => {
+    return reply.send(await listCurrentBonds())
+  })
+
+  // Alertas de preço
+  app.get('/api/investments/price-alerts', async (request, reply) => {
+    return reply.send(await listPriceAlerts(getUserId(request)))
+  })
+  app.post('/api/investments/price-alerts', async (request, reply) => {
+    const body = request.body as { investmentId?: string; direction?: 'acima' | 'abaixo'; targetPrice?: number }
+    const alert = await createPriceAlert(getUserId(request), {
+      investmentId: String(body?.investmentId ?? ''),
+      direction: body?.direction as 'acima' | 'abaixo',
+      targetPrice: Number(body?.targetPrice),
+    })
+    return reply.status(201).send(alert)
+  })
+  app.put('/api/investments/price-alerts/:id', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const { active } = request.body as { active?: boolean }
+    await setPriceAlertActive(getUserId(request), id, !!active)
+    return reply.status(204).send()
+  })
+  app.delete('/api/investments/price-alerts/:id', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    await deletePriceAlert(getUserId(request), id)
+    return reply.status(204).send()
+  })
+
   app.get('/api/investments/rf-positions', async (request, reply) => {
     return reply.send(await getRfPositions(getUserId(request)))
   })

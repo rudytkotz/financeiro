@@ -1,3 +1,4 @@
+import { listPriceAlerts, createPriceAlert } from './priceAlertService.js'
 import * as TelegramBotModule from 'node-telegram-bot-api'
 // Handle both default and named exports (CJS/ESM interop)
 const TelegramBot = (TelegramBotModule as any).default ?? TelegramBotModule
@@ -5,7 +6,7 @@ import { eq, and, sql, isNull, desc } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
 import { todayISO, currentMonthISO } from '../lib/dates.js'
-import { users, telegramLinks, transactions, dependents, accounts, categories } from '../db/schema.js'
+import { users, telegramLinks, transactions, dependents, accounts, categories, investments } from '../db/schema.js'
 import { parseMessage, findCategoryByHint } from '../lib/telegramParser.js'
 import { normalizeText } from '../lib/text.js'
 import { loadRuleMatcher } from './ruleService.js'
@@ -129,6 +130,7 @@ const HELP_TEXT =
   `• /contas — contas a pagar\n` +
   `• /alertas — alertas financeiros\n` +
   `• /notificacoes — alertas automáticos e resumos\n` +
+  `• /preco PETR4 > 40 — avisa quando o ativo passar do preço (use < para queda)\n` +
   `• /desfazer — apaga o último lançamento feito aqui\n\n` +
   `*Conta:* /vincular usuario senha · /desvincular · /status · /novasenha novaSenha`
 
@@ -451,6 +453,38 @@ export function startTelegramBot() {
     } catch (err) {
       console.error('Telegram /desfazer error:', err)
       void safeSend(bot, msg.chat.id, '❌ Erro ao desfazer.')
+    }
+  })
+
+  // /preco TICKER > valor | < valor — cria alerta de preço; sem argumentos, lista
+  bot.onText(/^\/preco\b(.*)$/i, async (msg: any, match: RegExpExecArray | null) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    const args = (match?.[1] ?? '').trim()
+    try {
+      if (!args) {
+        const list = (await listPriceAlerts(userId)).filter((a) => a.active)
+        if (list.length === 0) return void safeSend(bot, msg.chat.id, 'Nenhum alerta de preço ativo. Exemplo: /preco PETR4 > 40')
+        const lines = list.map((a) => `• ${a.ticker} ${a.direction === 'acima' ? '≥' : '≤'} ${brl(a.targetPrice)}${a.currentPrice ? ` (agora ${brl(a.currentPrice)})` : ''}`)
+        return void safeSend(bot, msg.chat.id, `*Alertas de preço*\n${lines.join('\n')}`)
+      }
+      const m = /^([A-Za-z0-9.-]+)\s*([<>])\s*R?\$?\s*([\d.,]+)$/.exec(args)
+      if (!m) return void safeSend(bot, msg.chat.id, 'Use assim: /preco PETR4 > 40 (ou < 30 para queda)')
+      const ticker = m[1].toUpperCase()
+      const target = Math.round(Number(m[3].replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100)
+      if (!target || target <= 0) return void safeSend(bot, msg.chat.id, 'Preço inválido.')
+      const [inv] = await db
+        .select({ id: investments.id })
+        .from(investments)
+        .where(and(eq(investments.userId, userId), eq(investments.type, 'renda_variavel'), sql`upper(${investments.ticker}) = ${ticker}`))
+        .limit(1)
+      if (!inv) return void safeSend(bot, msg.chat.id, `Não achei ${ticker} nos seus investimentos. Cadastre o ativo no app primeiro.`)
+      const direction = m[2] === '>' ? 'acima' : 'abaixo'
+      await createPriceAlert(userId, { investmentId: inv.id, direction, targetPrice: target })
+      void safeSend(bot, msg.chat.id, `🔔 Combinado: aviso quando ${ticker} ficar ${direction} de ${brl(target)}.`)
+    } catch (err) {
+      console.error('Telegram /preco error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao criar o alerta.')
     }
   })
 

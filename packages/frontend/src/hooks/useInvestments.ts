@@ -19,6 +19,8 @@ import type {
   CreateInvestmentRvPayload,
   CreateInvestmentRfPayload,
   CreateInvestmentTransactionPayload,
+  TesouroBond,
+  PriceAlert,
 } from '@financeiro/shared'
 
 export function useInvestments() {
@@ -319,5 +321,50 @@ export function useTaxReport(year: number) {
       return data
     },
     staleTime: 10 * 60 * 1000,
+  })
+}
+
+// --- Tesouro Direto e alertas de preço ---
+
+export function useTesouroBonds(enabled = true) {
+  return useQuery<TesouroBond[]>({
+    queryKey: ['investments', 'tesouro-bonds'],
+    queryFn: async () => (await api.get('/api/investments/tesouro/bonds')).data,
+    staleTime: 60 * 60 * 1000,
+    enabled,
+  })
+}
+
+export function usePriceAlerts() {
+  return useQuery<PriceAlert[]>({
+    queryKey: ['investments', 'price-alerts'],
+    queryFn: async () => (await api.get('/api/investments/price-alerts')).data,
+    staleTime: 60 * 1000,
+  })
+}
+
+export function useCreatePriceAlert() {
+  const qc = useQueryClient()
+  return useMutation<PriceAlert, Error, { investmentId: string; direction: 'acima' | 'abaixo'; targetPrice: number }>({
+    mutationFn: async (payload) => (await api.post('/api/investments/price-alerts', payload)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['investments', 'price-alerts'] }),
+    meta: { successMessage: 'Alerta criado' },
+  })
+}
+
+export function useTogglePriceAlert() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, { id: string; active: boolean }>({
+    mutationFn: async ({ id, active }) => { await api.put(`/api/investments/price-alerts/${id}`, { active }) },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['investments', 'price-alerts'] }),
+  })
+}
+
+export function useDeletePriceAlert() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => { await api.delete(`/api/investments/price-alerts/${id}`) },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['investments', 'price-alerts'] }),
+    meta: { successMessage: 'Alerta removido' },
   })
 }

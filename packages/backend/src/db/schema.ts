@@ -256,6 +256,10 @@ export const investments = pgTable(
     // Taxa contratada: para pos_cdi = % do CDI (ex: 110.00); prefixado/ipca = % a.a.
     // Armazenada como basis points * 100 (ex: 110.00% = 11000) para precisão
     rateValue: integer('rate_value'),
+    // Tesouro Direto: nome do título (ex: 'Tesouro IPCA+') e quantidade de títulos,
+    // para usar o preço oficial (marcação a mercado)
+    bondType: varchar('bond_type', { length: 60 }),
+    bondQuantity: doublePrecision('bond_quantity'),
 
     // Conta/corretora onde o ativo está custodiado (nullable)
     accountId: uuid('account_id'),
@@ -279,8 +283,8 @@ export const investmentTransactions = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     investmentId: uuid('investment_id').notNull().references(() => investments.id, { onDelete: 'cascade' }),
-    // 'compra' | 'venda'
-    operation: varchar('operation', { length: 10 }).notNull(),
+    // 'compra' | 'venda' | 'desdobramento' (quantity = fator) | 'bonificacao'
+    operation: varchar('operation', { length: 15 }).notNull(),
     // double precision: permite quantidades fracionadas (cripto, frações de ações)
     quantity: doublePrecision('quantity').notNull(),
     // Preço unitário em centavos
@@ -630,3 +634,26 @@ export type NewGoalContribution = typeof goalContributions.$inferInsert
 
 export type CategorizationRule = typeof categorizationRules.$inferSelect
 export type NewCategorizationRule = typeof categorizationRules.$inferInsert
+
+// ---------------------------------------------------------------------------
+// price_alerts — avisar no Telegram quando um ativo passar de um preço
+// ---------------------------------------------------------------------------
+export const priceAlerts = pgTable(
+  'price_alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    investmentId: uuid('investment_id').notNull().references(() => investments.id, { onDelete: 'cascade' }),
+    // 'acima' | 'abaixo'
+    direction: varchar('direction', { length: 10 }).notNull(),
+    targetPrice: bigint('target_price', { mode: 'number' }).notNull(), // centavos
+    active: boolean('active').notNull().default(true),
+    triggeredAt: timestamp('triggered_at', { withTimezone: true }),
+    triggeredPrice: bigint('triggered_price', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    userIdx: index('price_alerts_user_id_idx').on(table.userId),
+  })
+)
+export type PriceAlert = typeof priceAlerts.$inferSelect

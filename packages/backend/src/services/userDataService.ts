@@ -8,7 +8,7 @@ import {
   transactions, categories, dependents, imports, income, accounts, investments,
   investmentTransactions, investmentDividends, portfolioSnapshots, allocationTargets,
   recurringTransactions, budgets, budgetCaps, goals, goalContributions, telegramLinks,
-  categorizationRules, debts, importTemplates,
+  categorizationRules, debts, importTemplates, priceAlerts,
 } from '../db/schema.js'
 import { makeError } from '../lib/errors.js'
 
@@ -31,6 +31,7 @@ export async function deleteUserData(tx: Tx, userId: string, opts: { keepSetup: 
   await tx.delete(importTemplates).where(eq(importTemplates.userId, userId))
   await tx.delete(debts).where(eq(debts.userId, userId))
   await tx.delete(recurringTransactions).where(eq(recurringTransactions.userId, userId))
+  await tx.delete(priceAlerts).where(eq(priceAlerts.userId, userId))
   await tx.delete(investmentDividends).where(eq(investmentDividends.userId, userId))
   await tx.delete(investmentTransactions).where(eq(investmentTransactions.userId, userId))
   await tx.delete(investments).where(eq(investments.userId, userId))
@@ -65,6 +66,7 @@ const TABLES = {
   goalContributions,
   categorizationRules,
   importTemplates,
+  priceAlerts,
 } as const
 
 type TableName = keyof typeof TABLES

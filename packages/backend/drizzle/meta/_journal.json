@@ -253,6 +253,13 @@
       "when": 1727500000000,
       "tag": "0035_security_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1727600000000,
+      "tag": "0036_investments_v5",
+      "breakpoints": true
     }
   ]
 }

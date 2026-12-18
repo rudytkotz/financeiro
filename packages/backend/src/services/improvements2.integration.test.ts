@@ -230,4 +230,50 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     expect(after.map((a) => [a.id, a.currentBalance])).toEqual(before.map((a) => [a.id, a.currentBalance]))
     await expect(data.restoreUserData(randomUUID(), backup)).rejects.toMatchObject({ code: 'OTHER_USER' })
   })
+
+  it('21: Tesouro pelo preço oficial, desdobramento, prejuízo acumulado e alerta de preço', async () => {
+    const { investments: invT, priceAlerts } = await import('../db/schema.js')
+    const inv = await import('./investmentService.js')
+    const tesouro = await import('./tesouroService.js')
+    const adv = await import('./investmentAdvancedService.js')
+    const alerts = await import('./priceAlertService.js')
+
+    tesouro.__setBondPricesForTest(new Map([[tesouro.bondKey('Tesouro IPCA+', '2035-05-15'), {
+      bondType: 'Tesouro IPCA+', maturityDate: '2035-05-15', baseDate: '2026-12-17',
+      buyRate: 7, sellRate: 7.1, buyPrice: 2150, sellPrice: 2125, basePrice: 2123.45,
+    }]]))
+    const rf = await inv.createRfInvestment({
+      name: 'IPCA 2035', assetClass: 'tesouro', investedAmount: 400000, applicationDate: '2026-01-10',
+      maturityDate: '2035-05-15', rateType: 'ipca_mais', rateValue: 700, bondType: 'Tesouro IPCA+', bondQuantity: 2,
+    }, userId)
+    const pos = (await inv.getRfPositions(userId)).find((p) => p.investment.id === rf.id)!
+    expect(pos.priceSource).toBe('tesouro')
+    expect(pos.currentValue).toBe(424690)
+    tesouro.__setBondPricesForTest(null)
+
+    const rv = await inv.createRvInvestment({ ticker: 'TEST3', name: 'Teste', assetClass: 'acao' }, userId)
+    await inv.addTransaction(rv.id, { operation: 'compra', quantity: 100, unitPrice: 5000, date: '2025-03-01' }, userId)
+    await inv.addTransaction(rv.id, { operation: 'desdobramento', quantity: 2, unitPrice: 0, date: '2025-04-01' }, userId)
+    // vende 200 a R$ 20 (PM depois do desdobramento = R$ 25): prejuízo de R$ 1.000, vendas acima de 20 mil? não: 4 mil
+    await inv.addTransaction(rv.id, { operation: 'venda', quantity: 160, unitPrice: 2000, date: '2025-05-10' }, userId)
+    await expect(inv.addTransaction(rv.id, { operation: 'venda', quantity: 41, unitPrice: 2000, date: '2025-06-01' }, userId)).rejects.toMatchObject({ code: 'INSUFFICIENT_POSITION' })
+    const r2025 = await adv.getTaxReport(userId, 2025)
+    expect(r2025.rows[0].profit).toBe(-80000)
+    expect(r2025.carryForward.comum).toBe(80000)
+    const r2026 = await adv.getTaxReport(userId, 2026)
+    expect(r2026.carryForward.comum).toBe(80000)
+
+    const created = await alerts.createPriceAlert(userId, { investmentId: rv.id, direction: 'acima', targetPrice: 3000 })
+    const sent: string[] = []
+    const send = async (_u: string, text: string) => { sent.push(text); return true }
+    expect(await alerts.checkPriceAlerts(send, new Map([[rv.id, 2900]]))).toBe(0)
+    expect(await alerts.checkPriceAlerts(send, new Map([[rv.id, 3100]]))).toBe(1)
+    expect(await alerts.checkPriceAlerts(send, new Map([[rv.id, 3200]]))).toBe(0)
+    expect(sent[0]).toContain('TEST3')
+    const [row] = await db.select().from(priceAlerts).where(eq(priceAlerts.id, created.id))
+    expect(row.active).toBe(false)
+    await alerts.setPriceAlertActive(userId, created.id, true)
+    await expect(alerts.createPriceAlert(userId, { investmentId: rf.id, direction: 'acima', targetPrice: 1 })).rejects.toMatchObject({ code: 'INVALID_TYPE' })
+    void invT
+  })
 })

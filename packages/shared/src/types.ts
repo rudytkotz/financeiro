@@ -276,6 +276,8 @@ export interface Investment {
   maturityDate: string | null      // YYYY-MM-DD (renda fixa)
   rateType: string | null          // 'pos_cdi' | 'prefixado' | 'ipca_mais'
   rateValue: number | null         // % * 100 (ex: 110.00% = 11000)
+  bondType?: string | null         // Tesouro Direto: nome do título
+  bondQuantity?: number | null     // Tesouro Direto: quantidade de títulos
   accountId: string | null         // conta/corretora onde o ativo está (nullable)
   createdAt: string
   updatedAt: string
@@ -284,7 +286,7 @@ export interface Investment {
 export interface InvestmentTransaction {
   id: string
   investmentId: string
-  operation: 'compra' | 'venda'
+  operation: InvestmentOperation
   quantity: number
   unitPrice: number   // centavos
   fees: number        // centavos
@@ -333,6 +335,32 @@ export interface RfPosition {
   profitLoss: number           // centavos
   profitLossPct: number
   cdiAnnual: number            // CDI atual (% a.a.)
+  priceSource: 'tesouro' | 'estimado'
+  priceDate: string | null
+}
+
+export interface TesouroBond {
+  bondType: string
+  maturityDate: string
+  baseDate: string
+  buyRate: number | null
+  sellRate: number | null
+  buyPrice: number | null
+  sellPrice: number | null
+  basePrice: number      // R$ por título
+}
+
+export interface PriceAlert {
+  id: string
+  investmentId: string
+  ticker: string | null
+  name: string
+  direction: 'acima' | 'abaixo'
+  targetPrice: number    // centavos
+  active: boolean
+  triggeredAt: string | null
+  triggeredPrice: number | null
+  currentPrice: number | null  // centavos
 }
 
 // Alocação da carteira (gráfico de pizza)
@@ -446,6 +474,9 @@ export interface SetTargetPayload {
   targetPct: number      // % * 100
 }
 
+/** compra/venda; desdobramento (quantity = fator) e bonificação (quantity = ações recebidas). */
+export type InvestmentOperation = 'compra' | 'venda' | 'desdobramento' | 'bonificacao'
+
 // Relatório de Imposto de Renda
 export interface TaxMonthRow {
   month: string          // YYYY-MM
@@ -453,9 +484,11 @@ export interface TaxMonthRow {
   salesTotal: number     // centavos
   profit: number         // centavos
   exempt: boolean
+  lossUsed: number       // prejuízo anterior abatido (centavos)
   taxableProfit: number  // centavos
   taxRate: number        // %
   taxDue: number         // centavos
+  lossCarry: number      // prejuízo acumulado do grupo após o mês (centavos)
 }
 
 export interface TaxReport {
@@ -464,6 +497,7 @@ export interface TaxReport {
   totalTaxDue: number
   totalProfit: number
   totalExemptProfit: number
+  carryForward: { comum: number; fii: number }
 }
 
 // Payloads
@@ -489,10 +523,12 @@ export interface CreateInvestmentRfPayload {
   rateType: RateType
   rateValue: number            // % * 100
   accountId?: string | null
+  bondType?: string | null
+  bondQuantity?: number | null
 }
 
 export interface CreateInvestmentTransactionPayload {
-  operation: 'compra' | 'venda'
+  operation: InvestmentOperation
   quantity: number
   unitPrice: number   // centavos
   fees?: number       // centavos

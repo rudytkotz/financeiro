@@ -6,7 +6,8 @@
  *  - gerar as ocorrências das contas recorrentes do mês atual e do próximo
  *    (logo após subir e depois a cada 6 horas);
  *  - a partir das 8h (Brasília), uma vez por dia: alertas do dia pelo Telegram;
- *    aos domingos, o resumo semanal; no dia 1, o fechamento do mês anterior.
+ *    aos domingos, o resumo semanal; no dia 1, o fechamento do mês anterior;
+ *  - a cada 30 minutos: alertas de preço de investimentos.
  *
  * Cada rotina diária grava o dia em que rodou na tabela job_runs. Assim um
  * reinício do servidor (deploy) não manda a mesma mensagem duas vezes.
@@ -17,11 +18,13 @@ import { nowParts, todayISO, currentMonthISO, shiftMonthISO } from './dates.js'
 import { materializeUpcomingForAllUsers } from '../services/recurringService.js'
 import { materializeDebtsForAllUsers } from '../services/debtService.js'
 import { buildDailyDigest, buildWeeklySummary, buildMonthlyClose } from '../services/notificationService.js'
-import { dispatchToLinked } from '../services/telegramBot.js'
+import { dispatchToLinked, sendToUser } from '../services/telegramBot.js'
+import { checkPriceAlerts } from '../services/priceAlertService.js'
 
 const SIX_HOURS = 6 * 60 * 60 * 1000
 const TEN_MINUTES = 10 * 60 * 1000
 const SEND_HOUR = 8
+const THIRTY_MINUTES = 30 * 60 * 1000
 let timers: NodeJS.Timeout[] = []
 
 async function runRecurring(log: (msg: string) => void): Promise<void> {
@@ -72,12 +75,22 @@ export async function runDailyJobs(log: (msg: string) => void, now: Date = new D
   }
 }
 
+async function runPriceAlerts(log: (msg: string) => void): Promise<void> {
+  try {
+    const fired = await checkPriceAlerts(sendToUser)
+    if (fired > 0) log(`Alertas de preço: ${fired} disparado(s).`)
+  } catch (err) {
+    console.error('Agendador: falha nos alertas de preço', err)
+  }
+}
+
 export function startScheduler(log: (msg: string) => void = console.log): void {
   stopScheduler()
   timers.push(setTimeout(() => void runRecurring(log), 15_000))
   timers.push(setInterval(() => void runRecurring(log), SIX_HOURS))
   timers.push(setTimeout(() => void runDailyJobs(log), 60_000))
   timers.push(setInterval(() => void runDailyJobs(log), TEN_MINUTES))
+  timers.push(setInterval(() => void runPriceAlerts(log), THIRTY_MINUTES))
   for (const t of timers) t.unref()
 }
 
