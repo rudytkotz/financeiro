@@ -165,4 +165,17 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     const again = await reconcileAccount(checking, before - 1234, userId)
     expect(again.adjustment).toBe(0)
   })
+
+  it('15: análises do mês (fluxo, ano contra ano, tags, dia da semana, maiores gastos)', async () => {
+    const { getInsights } = await import('./insightsService.js')
+    await tx.createTransaction({ date: `${month}-03`, description: 'Hotel', amount: 80000, categoryId: catFood, accountId: checking, paymentMethod: 'pix', tags: 'viagem, férias' }, userId)
+    await tx.createTransaction({ date: `${shiftMonthISO(month, -12)}-03`, description: 'Antigo', amount: 10000, categoryId: catFood, accountId: checking, paymentMethod: 'pix' }, userId)
+    const r = await getInsights(month, userId)
+    expect(r.flow.totalIncome).toBeGreaterThan(0)
+    expect(r.flow.saved).toBe(r.flow.totalIncome - r.flow.totalExpenses)
+    expect(r.tags.find((t) => t.tag === 'viagem')?.amount).toBe(80000)
+    expect(r.yearOverYear.totalPrevious).toBeGreaterThanOrEqual(10000)
+    expect(r.weekdays).toHaveLength(7)
+    expect(r.topExpenses[0].amount).toBeGreaterThanOrEqual(80000)
+  })
 })

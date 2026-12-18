@@ -927,3 +927,25 @@ export interface SubscriptionSuggestion {
   paymentMethod: string
   chargedThisMonth: boolean
 }
+
+export interface InsightsResult {
+  month: string
+  flow: {
+    incomes: { name: string; amount: number }[]
+    expenses: { name: string; amount: number }[]
+    totalIncome: number
+    totalExpenses: number
+    saved: number
+  }
+  yearOverYear: {
+    period: string
+    currentYear: number
+    previousYear: number
+    categories: { name: string; current: number; previous: number; changePct: number | null }[]
+    totalCurrent: number
+    totalPrevious: number
+  }
+  tags: { tag: string; amount: number; count: number }[]
+  weekdays: { weekday: number; label: string; average: number; total: number }[]
+  topExpenses: { id: string; date: string; description: string; amount: number; categoryName: string | null }[]
+}

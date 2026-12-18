@@ -9,6 +9,8 @@ import {
 import { simulateCompound } from '../services/simulatorService.js'
 import { recordSnapshot } from '../services/investmentAdvancedService.js'
 import { getUserId } from '../lib/auth.js'
+import { getInsights } from '../services/insightsService.js'
+import { currentMonthISO } from '../lib/dates.js'
 import type { CompoundSimInput } from '@financeiro/shared'
 
 const analyticsRoutes: FastifyPluginAsync = async (app) => {
@@ -18,6 +20,13 @@ const analyticsRoutes: FastifyPluginAsync = async (app) => {
     const m = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7)
     const lb = lookback ? Math.min(Math.max(parseInt(lookback, 10) || 3, 1), 12) : 3
     return reply.send(await getMonthComparison(m, getUserId(request), lb))
+  })
+
+  // Análises do mês: fluxo (Sankey), ano contra ano, tags, dia da semana, maiores gastos
+  app.get('/api/analytics/insights', async (request, reply) => {
+    const { month } = request.query as { month?: string }
+    const m = month && /^\d{4}-\d{2}$/.test(month) ? month : currentMonthISO()
+    return reply.send(await getInsights(m, getUserId(request)))
   })
 
   // Fluxo de caixa projetado do mês
