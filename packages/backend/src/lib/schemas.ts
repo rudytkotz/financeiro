@@ -325,3 +325,16 @@ export const reconcileSchema = z.object({
   balance: z.number().int().min(-99_999_999_999).max(99_999_999_999),
   date: dateISO.optional(),
 })
+
+export const importTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  signature: z.string().min(1).max(2000),
+  mapping: z.object({
+    date: z.string().min(1),
+    description: z.string().min(1),
+    value: z.string().min(1),
+    portador: z.string().nullable().optional(),
+    installment: z.string().nullable().optional(),
+    invertSign: z.boolean().optional(),
+  }),
+})

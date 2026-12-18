@@ -12,7 +12,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10 MB
 
 function isSupportedFile(fileName: string): boolean {
   const extension = fileName.toLowerCase().split('.').pop() ?? ''
-  return ['csv', 'xls', 'xlsx'].includes(extension)
+  return ['csv', 'xls', 'xlsx', 'ofx'].includes(extension)
 }
 
 /**
@@ -29,7 +29,7 @@ export function FileUpload({ onFileAccepted, onError }: FileUploadProps) {
       // Validate extension
       if (!isSupportedFile(file.name)) {
         setFileName(null)
-        onError('Formato inválido. Por favor, envie um arquivo CSV ou Excel.')
+        onError('Formato inválido. Envie um arquivo CSV, Excel ou OFX.')
         return
       }
 
@@ -110,7 +110,7 @@ export function FileUpload({ onFileAccepted, onError }: FileUploadProps) {
       <Upload className="h-10 w-10 text-gray-400" />
       <div className="text-center">
         <p className="text-sm font-medium text-gray-700">
-          Clique ou arraste um arquivo CSV ou Excel aqui
+          Clique ou arraste um arquivo CSV, Excel ou OFX aqui
         </p>
         <p className="text-xs text-gray-500 mt-1">Tamanho máximo: 10 MB</p>
       </div>
@@ -124,7 +124,7 @@ export function FileUpload({ onFileAccepted, onError }: FileUploadProps) {
       <input
         ref={inputRef}
         type="file"
-        accept=".csv,.xls,.xlsx"
+        accept=".csv,.xls,.xlsx,.ofx"
         className="hidden"
         onChange={handleChange}
         aria-hidden="true"

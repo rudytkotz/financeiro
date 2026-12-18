@@ -232,6 +232,13 @@
       "when": 1727200000000,
       "tag": "0032_account_reconcile",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1727300000000,
+      "tag": "0033_import_templates",
+      "breakpoints": true
     }
   ]
 }

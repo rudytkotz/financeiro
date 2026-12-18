@@ -497,6 +497,24 @@ export const debts = pgTable(
   })
 )
 
+// ---------------------------------------------------------------------------
+// import_templates — mapeamento de colunas de CSV por banco (salvo pelo usuário)
+// ---------------------------------------------------------------------------
+export const importTemplates = pgTable(
+  'import_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 60 }).notNull(),
+    signature: text('signature').notNull(),
+    mapping: jsonb('mapping').$type<Record<string, string | boolean | null>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userSigIdx: uniqueIndex('import_templates_user_sig_idx').on(table.userId, table.signature),
+  })
+)
+
 export const telegramLinks = pgTable('telegram_links', {
   id: uuid('id').primaryKey().defaultRandom(),
   chatId: varchar('chat_id', { length: 50 }).notNull().unique(),

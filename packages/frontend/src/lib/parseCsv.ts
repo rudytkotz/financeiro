@@ -15,6 +15,24 @@ export interface CsvParseResult {
   valid: ParsedTransaction[]
   invalidCount: number
   invalidReasons: Array<{ line: number; reason: string }>
+  /** Colunas não reconhecidas: o usuário precisa dizer qual é qual */
+  needsMapping?: { headers: string[]; signature: string; sample: Record<string, string>[]; content: string }
+}
+
+/** Qual coluna do arquivo é data, descrição, valor... (modelo por banco). */
+export interface CsvMapping {
+  date: string
+  description: string
+  value: string
+  portador?: string | null
+  installment?: string | null
+  /** Valores negativos são gastos (extrato de conta): inverte o sinal */
+  invertSign?: boolean
+}
+
+/** Identifica um layout de arquivo pelos nomes das colunas. */
+export function headerSignature(headers: string[]): string {
+  return headers.map((h) => h.trim().toLowerCase()).join('|')
 }
 
 /**
@@ -53,7 +71,16 @@ function normalizeHeader(header: string): string | null {
  * Returns ISO date string (YYYY-MM-DD) or null if invalid.
  */
 function parseDate(raw: string): string | null {
-  const trimmed = raw.trim()
+  let trimmed = raw.trim()
+  // DD/MM/YY → DD/MM/20YY
+  const short = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{2})$/)
+  if (short) trimmed = `${short[1]}/${short[2]}/20${short[3]}`
+  // DD-MM-YYYY e DD.MM.YYYY
+  const dashed = trimmed.match(/^(\d{2})[-.](\d{2})[-.](\d{4})$/)
+  if (dashed) trimmed = `${dashed[1]}/${dashed[2]}/${dashed[3]}`
+  // Data com hora (2026-12-05 10:22:00 ou 2026-12-05T10:22)
+  const withTime = trimmed.match(/^(\d{4}-\d{2}-\d{2})[T ]/)
+  if (withTime) trimmed = withTime[1]
 
   // Try YYYY-MM-DD
   const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
@@ -182,7 +209,7 @@ function detectDelimiter(content: string): string {
  * Internal parse function that works on string content directly.
  * Exported for testing purposes.
  */
-export function parseCsvString(content: string): CsvParseResult {
+export function parseCsvString(content: string, mapping?: CsvMapping): CsvParseResult {
   const cleanContent = removeBom(content)
   const delimiter = detectDelimiter(cleanContent)
 
@@ -203,12 +230,26 @@ export function parseCsvString(content: string): CsvParseResult {
     }
   }
 
+  // Modelo escolhido pelo usuário substitui a detecção automática
+  if (mapping) {
+    headerMap['date'] = mapping.date
+    headerMap['description'] = mapping.description
+    headerMap['value'] = mapping.value
+    if (mapping.portador) headerMap['portador'] = mapping.portador
+    else delete headerMap['portador']
+    if (mapping.installment) headerMap['installment'] = mapping.installment
+    else delete headerMap['installment']
+  }
+
   // Ensure all required columns are present
   if (!headerMap['date'] || !headerMap['description'] || !headerMap['value']) {
     return {
       valid: [],
       invalidCount: 0,
       invalidReasons: [{ line: 1, reason: 'Colunas obrigatórias ausentes (data, descrição, valor)' }],
+      needsMapping: fields.length >= 2
+        ? { headers: fields, signature: headerSignature(fields), sample: result.data.slice(0, 3), content: cleanContent }
+        : undefined,
     }
   }
 
@@ -238,7 +279,8 @@ export function parseCsvString(content: string): CsvParseResult {
     }
 
     // Validate amount
-    const amount = parseAmount(rawValue)
+    const parsedAmount = parseAmount(rawValue)
+    const amount = parsedAmount !== null && mapping?.invertSign ? -parsedAmount : parsedAmount
     if (amount === null) {
       invalidReasons.push({ line: lineNumber, reason: `Valor inválido: "${rawValue}"` })
       continue
@@ -277,12 +319,49 @@ export function parseCsvString(content: string): CsvParseResult {
  * Supports UTF-8 and UTF-8 with BOM.
  * Detects columns (data, descrição/description, valor/value) regardless of order (case-insensitive).
  */
-export async function parseCsv(file: File): Promise<CsvParseResult> {
+/**
+ * Extrato OFX (formato padrão que os bancos exportam). Cada <STMTTRN> vira um
+ * lançamento. No OFX débito é negativo; aqui gasto é positivo, então o sinal é
+ * invertido (créditos viram valores negativos, como reembolso/entrada).
+ */
+export function parseOfxString(content: string): CsvParseResult {
+  const valid: ParsedTransaction[] = []
+  const invalidReasons: Array<{ line: number; reason: string }> = []
+  const blocks = content.split(/<STMTTRN>/i).slice(1)
+  const tag = (block: string, name: string) => {
+    const m = block.match(new RegExp(`<${name}>([^<\r\n]*)`, 'i'))
+    return m ? m[1].trim() : ''
+  }
+  blocks.forEach((raw, i) => {
+    const block = raw.split(/<\/STMTTRN>/i)[0]
+    const dt = tag(block, 'DTPOSTED')
+    const date = /^\d{8}/.test(dt) ? `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}` : null
+    const amountRaw = tag(block, 'TRNAMT').replace(',', '.')
+    const value = Number(amountRaw)
+    const description = (tag(block, 'MEMO') || tag(block, 'NAME') || tag(block, 'PAYEE')).replace(/\s+/g, ' ')
+    if (!date) { invalidReasons.push({ line: i + 1, reason: `Data inválida: "${dt}"` }); return }
+    if (!amountRaw || isNaN(value) || value === 0) { invalidReasons.push({ line: i + 1, reason: `Valor inválido: "${amountRaw}"` }); return }
+    if (!description) { invalidReasons.push({ line: i + 1, reason: 'Descrição vazia' }); return }
+    valid.push({ date, description, amount: -Math.round(value * 100) })
+  })
+  if (blocks.length === 0) invalidReasons.push({ line: 1, reason: 'Nenhuma transação encontrada no OFX' })
+  return { valid, invalidCount: invalidReasons.length, invalidReasons }
+}
+
+export async function parseCsv(file: File, mapping?: CsvMapping): Promise<CsvParseResult> {
   const extension = file.name.toLowerCase().split('.').pop() ?? ''
+
+  if (extension === 'ofx') {
+    // OFX antigo costuma vir em Latin-1
+    const buffer = await file.arrayBuffer()
+    let text = new TextDecoder('utf-8').decode(buffer)
+    if (text.includes('\uFFFD')) text = new TextDecoder('iso-8859-1').decode(buffer)
+    return parseOfxString(text)
+  }
 
   if (extension === 'csv') {
     const text = await file.text()
-    return parseCsvString(text)
+    return parseCsvString(text, mapping)
   }
 
   if (extension === 'xls' || extension === 'xlsx') {
@@ -300,7 +379,7 @@ export async function parseCsv(file: File): Promise<CsvParseResult> {
     }
 
     const csv = XLSX.utils.sheet_to_csv(worksheet)
-    return parseCsvString(csv)
+    return parseCsvString(csv, mapping)
   }
 
   throw new Error('Formato de arquivo não suportado')

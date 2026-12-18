@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { FileUpload } from '../components/FileUpload'
-import { parseCsv, type CsvParseResult, type ParsedTransaction } from '../lib/parseCsv'
+import { parseCsv, parseCsvString, type CsvParseResult, type ParsedTransaction, type CsvMapping } from '../lib/parseCsv'
+import { api } from '../lib/api'
 import { useImportCsv, type ImportCsvPayload } from '../hooks/useMutations'
 import { useAccounts } from '../hooks/useAccounts'
 import AccountSelect from '../components/AccountSelect'
@@ -80,20 +81,32 @@ export function ImportSection() {
     setSuccessMessage(null)
     setIsLoading(true)
     try {
-      const result = await parseCsv(file)
-      setParseResult(result)
-      setEditableTransactions(
-        result.valid.map((tx, idx) => ({
-          ...tx,
-          _id: idx,
-          _amountDisplay: formatCurrencyInput(tx.amount),
-        }))
-      )
+      let result = await parseCsv(file)
+      // Layout desconhecido: tenta um modelo salvo para estas colunas
+      if (result.needsMapping) {
+        try {
+          const { data: templates } = await api.get<{ signature: string; mapping: CsvMapping }[]>('/api/import-templates')
+          const tpl = templates.find((t) => t.signature === result.needsMapping!.signature)
+          if (tpl) result = parseCsvString(result.needsMapping.content, tpl.mapping)
+        } catch { /* sem modelos: o usuário mapeia */ }
+      }
+      applyParseResult(result)
     } catch {
       setFileError('Não foi possível processar o arquivo. Verifique se o arquivo está correto e tente novamente.')
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const applyParseResult = (result: CsvParseResult) => {
+    setParseResult(result)
+    setEditableTransactions(
+      result.valid.map((tx, idx) => ({
+        ...tx,
+        _id: idx,
+        _amountDisplay: formatCurrencyInput(tx.amount),
+      }))
+    )
   }
 
   const handleFileError = (message: string) => {
@@ -200,6 +213,7 @@ export function ImportSection() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Importar Fatura</h1>
+      <p className="-mt-4 text-xs text-gray-500">Aceita CSV, Excel e OFX (o extrato que quase todo banco exporta). Se as colunas do CSV não forem reconhecidas, você escolhe qual é qual uma vez e o app lembra.</p>
 
       <FileUpload onFileAccepted={handleFileAccepted} onError={handleFileError} />
 
@@ -252,6 +266,13 @@ export function ImportSection() {
         <div className="rounded-md border border-green-200 bg-green-50 p-4 text-sm text-green-700" role="alert">
           {successMessage}
         </div>
+      )}
+
+      {parseResult?.needsMapping && (
+        <ColumnMapper
+          info={parseResult.needsMapping}
+          onApply={(mapping) => applyParseResult(parseCsvString(parseResult.needsMapping!.content, mapping))}
+        />
       )}
 
       {allInvalid && (
@@ -461,6 +482,67 @@ export function ImportSection() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Mapeamento de colunas para CSV de layout desconhecido (salva como modelo)
+// ---------------------------------------------------------------------------
+function ColumnMapper({ info, onApply }: { info: NonNullable<CsvParseResult['needsMapping']>; onApply: (m: CsvMapping) => void }) {
+  const guess = (words: string[]) => info.headers.find((h) => words.some((w) => h.toLowerCase().includes(w))) ?? ''
+  const [date, setDate] = useState(() => guess(['data', 'date', 'dt']))
+  const [description, setDescription] = useState(() => guess(['hist', 'desc', 'lanc', 'estab', 'memo']))
+  const [value, setValue] = useState(() => guess(['valor', 'value', 'montante', 'amount']))
+  const [installment, setInstallment] = useState(() => guess(['parcela']))
+  const [invertSign, setInvertSign] = useState(false)
+  const [name, setName] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function apply() {
+    if (!date || !description || !value) return
+    const mapping: CsvMapping = { date, description, value, installment: installment || null, invertSign }
+    if (name.trim()) {
+      setSaving(true)
+      try { await api.post('/api/import-templates', { name: name.trim(), signature: info.signature, mapping }) } finally { setSaving(false) }
+    }
+    onApply(mapping)
+  }
+
+  const select = (label: string, v: string, set: (x: string) => void, optional = false) => (
+    <label className="text-xs font-medium text-gray-600">
+      {label}
+      <select value={v} onChange={(e) => set(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm">
+        <option value="">{optional ? 'Não tem' : 'Escolha a coluna'}</option>
+        {info.headers.map((h) => <option key={h} value={h}>{h}</option>)}
+      </select>
+    </label>
+  )
+
+  return (
+    <div className="space-y-3 rounded-md border border-blue-200 bg-blue-50 p-4">
+      <p className="text-sm font-semibold text-blue-900">Não reconheci as colunas deste arquivo. Qual é qual?</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        {select('Data', date, setDate)}
+        {select('Descrição', description, setDescription)}
+        {select('Valor', value, setValue)}
+        {select('Parcela', installment, setInstallment, true)}
+      </div>
+      {info.sample[0] && (
+        <p className="text-[11px] text-blue-800">
+          Exemplo da 1ª linha: {[date, description, value].filter(Boolean).map((h) => `${h}: "${info.sample[0][h] ?? ''}"`).join(' · ')}
+        </p>
+      )}
+      <label className="flex items-center gap-2 text-xs text-gray-700">
+        <input type="checkbox" checked={invertSign} onChange={(e) => setInvertSign(e.target.checked)} />
+        Neste arquivo os gastos vêm com sinal negativo (extrato de conta)
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Salvar como modelo (ex: Extrato Itaú)" className="w-64 rounded-md border border-gray-300 px-2 py-1.5 text-sm" />
+        <button onClick={apply} disabled={!date || !description || !value || saving} className="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+          Ler o arquivo
+        </button>
+      </div>
     </div>
   )
 }
