@@ -12,6 +12,8 @@ export interface ExpenseByCategory {
   categoryName: string
   amount: number
   percentage: number
+  // Subcategorias (quando houver), somadas no total da categoria mãe
+  children?: Array<{ categoryId: string; categoryName: string; amount: number }>
 }
 
 export interface ExpenseByDependent {
@@ -159,22 +161,33 @@ export async function getDashboard(month: string, userId?: string, filters: Dash
     .select({
       categoryId: transactions.categoryId,
       categoryName: categories.name,
+      parentId: categories.parentId,
+      parentName: sql<string | null>`(SELECT p.name FROM categories p WHERE p.id = ${categories.parentId})`,
       amount: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
     })
     .from(transactions)
     .innerJoin(categories, eq(transactions.categoryId, categories.id))
     .where(catCond)
-    .groupBy(transactions.categoryId, categories.name)
+    .groupBy(transactions.categoryId, categories.name, categories.parentId)
 
-  const expensesByCategory: ExpenseByCategory[] = categoryExpenses.map((row) => {
+  // Agrupa pela categoria mãe; as subcategorias viram `children`
+  const grouped = new Map<string, ExpenseByCategory>()
+  for (const row of categoryExpenses) {
     const amount = Number(row.amount)
-    return {
-      categoryId: row.categoryId,
-      categoryName: row.categoryName,
-      amount,
-      percentage: totalExpenses > 0 ? Math.round((amount / totalExpenses) * 10000) / 100 : 0,
+    const topId = row.parentId ?? row.categoryId!
+    const topName = row.parentId ? (row.parentName ?? row.categoryName) : row.categoryName
+    const entry = grouped.get(topId) ?? { categoryId: topId, categoryName: topName, amount: 0, percentage: 0 }
+    entry.amount += amount
+    if (row.parentId) {
+      entry.children = [...(entry.children ?? []), { categoryId: row.categoryId!, categoryName: row.categoryName, amount }]
     }
-  })
+    grouped.set(topId, entry)
+  }
+  const expensesByCategory: ExpenseByCategory[] = [...grouped.values()].map((e) => ({
+    ...e,
+    children: e.children?.sort((a, b) => b.amount - a.amount),
+    percentage: totalExpenses > 0 ? Math.round((e.amount / totalExpenses) * 10000) / 100 : 0,
+  }))
 
   // 5. Gastos por dependente
   const dependentExpenses = await db

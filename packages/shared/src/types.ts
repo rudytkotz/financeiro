@@ -127,11 +127,15 @@ export interface Alert {
   message: string
 }
 
+export type CategoryKind = 'despesa' | 'receita'
+
 export interface Category {
   id: string
   name: string           // max 50 chars
   isDefault: boolean
   color: string | null   // hex color, e.g. '#ef4444'
+  kind: CategoryKind
+  parentId: string | null // categoria mãe (um nível de subcategoria)
 }
 
 export interface Dependent {
@@ -503,6 +507,7 @@ export interface DashboardSummary {
     categoryName: string
     amount: number
     percentage: number
+    children?: Array<{ categoryId: string; categoryName: string; amount: number }>
   }>
   expensesByDependent: Array<{
     dependentId: string
@@ -560,6 +565,8 @@ export interface SetDependentPayload {
 export interface CreateCategoryPayload {
   name: string
   color?: string | null  // hex color, e.g. '#ef4444'
+  kind?: CategoryKind
+  parentId?: string | null
 }
 
 export interface CreateDependentPayload {

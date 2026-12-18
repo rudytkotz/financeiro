@@ -152,11 +152,15 @@ export const dashboardQuerySchema = z.object({
 export const createCategorySchema = z.object({
   name: z.string().trim().min(1, 'O nome da categoria é obrigatório.').max(50),
   color: hexColor.nullable().optional(),
+  kind: z.enum(['despesa', 'receita']).optional(),
+  parentId: uuid.nullable().optional(),
 })
 
 export const updateCategorySchema = z.object({
   name: z.string().trim().min(1).max(50),
   color: hexColor.nullable().optional(),
+  kind: z.enum(['despesa', 'receita']).optional(),
+  parentId: uuid.nullable().optional(),
 })
 
 // ---------------------------------------------------------------------------

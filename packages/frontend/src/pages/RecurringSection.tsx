@@ -6,6 +6,7 @@ import { useAccounts } from '@/hooks/useAccounts'
 import type { RecurringTransaction } from '@financeiro/shared'
 import { Repeat, Plus, Trash2, TrendingUp, TrendingDown, Power, RefreshCw } from 'lucide-react'
 import AccountSelect from '@/components/AccountSelect'
+import { CategoryOptions } from '@/lib/categories'
 
 function getCurrentMonth() {
   const d = new Date()
@@ -173,7 +174,7 @@ export default function RecurringSection() {
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
               <option value="">Sem categoria</option>
-              {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <CategoryOptions categories={categories} kind={kind} />
             </select>
             <AccountSelect
               accounts={accounts ?? []}

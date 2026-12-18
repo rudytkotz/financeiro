@@ -5,7 +5,8 @@ import { useCreateCategory } from '@/hooks/useMutations'
 import { api } from '@/lib/api'
 import { AxiosError } from 'axios'
 import { Plus, Tag, Trash2, Check, X, Pencil, Palette } from 'lucide-react'
-import type { Category } from '@financeiro/shared'
+import type { Category, CategoryKind } from '@financeiro/shared'
+import { orderCategories } from '@/lib/categories'
 
 // ---------------------------------------------------------------------------
 // Palette of preset colors the user can pick
@@ -60,16 +61,23 @@ function ColorPicker({
 // ---------------------------------------------------------------------------
 function CategoryRow({
   category,
+  depth,
+  parents,
+  hasChildren,
   onUpdate,
   onDelete,
   isDeleting,
 }: {
   category: Category
-  onUpdate: (id: string, name: string, color: string | null) => Promise<void>
+  depth: 0 | 1
+  parents: Category[]
+  hasChildren: boolean
+  onUpdate: (id: string, name: string, color: string | null, parentId: string | null) => Promise<void>
   onDelete: (id: string) => void
   isDeleting: boolean
 }) {
   const [editing, setEditing] = useState(false)
+  const [parentId, setParentId] = useState<string>(category.parentId ?? '')
   const [value, setValue] = useState(category.name)
   const [color, setColor] = useState<string | null>(category.color)
   const [saving, setSaving] = useState(false)
@@ -80,7 +88,7 @@ function CategoryRow({
     if (!trimmed) { setEditing(false); setValue(category.name); return }
     setSaving(true)
     try {
-      await onUpdate(category.id, trimmed, color)
+      await onUpdate(category.id, trimmed, color, parentId || null)
       setEditing(false)
       setShowPalette(false)
     } catch {
@@ -93,6 +101,7 @@ function CategoryRow({
   function handleCancel() {
     setValue(category.name)
     setColor(category.color)
+    setParentId(category.parentId ?? '')
     setEditing(false)
     setShowPalette(false)
   }
@@ -100,7 +109,7 @@ function CategoryRow({
   const dotColor = category.color ?? '#9ca3af'
 
   return (
-    <li className="flex flex-col px-4 py-3 hover:bg-gray-50/50 transition group">
+    <li className={`flex flex-col py-3 pr-4 hover:bg-gray-50/50 transition group ${depth === 1 ? 'pl-10' : 'pl-4'}`}>
       <div className="flex items-center gap-2">
         {/* Color dot */}
         {editing ? (
@@ -129,6 +138,17 @@ function CategoryRow({
               onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); if (e.key === 'Escape') handleCancel() }}
               className="flex-1 rounded-lg border border-primary/40 bg-white px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
+            {!hasChildren && (
+              <select
+                value={parentId}
+                onChange={(e) => setParentId(e.target.value)}
+                className="max-w-[140px] rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600"
+                title="Categoria mãe"
+              >
+                <option value="">Sem categoria mãe</option>
+                {parents.filter((p) => p.id !== category.id).map((p) => <option key={p.id} value={p.id}>Dentro de {p.name}</option>)}
+              </select>
+            )}
             <button onClick={handleSave} disabled={saving}
               className="rounded-lg p-1.5 text-emerald-500 hover:bg-emerald-50 disabled:opacity-40 transition"
               title="Salvar">
@@ -142,7 +162,9 @@ function CategoryRow({
           </>
         ) : (
           <>
-            <span className="flex-1 text-sm font-medium text-gray-800">{category.name}</span>
+            <span className={`flex-1 text-sm ${depth === 1 ? 'text-gray-700' : 'font-medium text-gray-800'}`}>
+              {depth === 1 && <span className="mr-1 text-gray-300">↳</span>}{category.name}
+            </span>
             {category.isDefault && (
               <span className="rounded-full bg-primary/8 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary/60 mr-1">
                 padrão
@@ -184,6 +206,8 @@ export default function CategoriesPage() {
 }
 
 export function CategoriesSection() {
+  const [kind, setKind] = useState<CategoryKind>('despesa')
+  const [newParentId, setNewParentId] = useState('')
   const [name, setName] = useState('')
   const [newColor, setNewColor] = useState<string | null>('#6b7280')
   const [showNewPalette, setShowNewPalette] = useState(false)
@@ -194,25 +218,30 @@ export function CategoriesSection() {
   const { data: categories, isLoading } = useCategories()
   const createCategory = useCreateCategory()
 
-  const updateMutation = useMutation<Category, AxiosError<{ code: string; message: string }>, { id: string; name: string; color: string | null }>({
-    mutationFn: async ({ id, name, color }) => {
-      const { data } = await api.put(`/api/categories/${id}`, { name, color })
+  const updateMutation = useMutation<Category, AxiosError<{ code: string; message: string }>, { id: string; name: string; color: string | null; parentId: string | null }>({
+    mutationFn: async ({ id, name, color, parentId }) => {
+      const { data } = await api.put(`/api/categories/${id}`, { name, color, parentId })
       return data
     },
     onSuccess: (updated) => {
       queryClient.setQueryData<Category[]>(['categories'], (old) =>
         old ? old.map((c) => (c.id === updated.id ? updated : c)) : old
       )
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       setActionError(null)
     },
     onError: (error) => {
       if (error.response?.status === 409) {
         setActionError('Já existe uma categoria com esse nome.')
       } else {
-        setActionError('Erro ao atualizar a categoria.')
+        setActionError(error.response?.data?.message ?? 'Erro ao atualizar a categoria.')
       }
     },
   })
+
+  const ofKind = (categories ?? []).filter((c) => (c.kind ?? 'despesa') === kind)
+  const tree = orderCategories(categories, kind)
+  const parents = ofKind.filter((c) => !c.parentId)
 
   const deleteMutation = useMutation<void, AxiosError<{ code: string; message: string }>, string>({
     mutationFn: async (id) => { await api.delete(`/api/categories/${id}`) },
@@ -241,9 +270,9 @@ export function CategoriesSection() {
     if (trimmed.length > 50) { setValidationError('Máximo de 50 caracteres.'); return }
 
     createCategory.mutate(
-      { name: trimmed, color: newColor },
+      { name: trimmed, color: newColor, kind, parentId: newParentId || null },
       {
-        onSuccess: () => { setName(''); setNewColor('#6b7280'); setShowNewPalette(false); setValidationError(null) },
+        onSuccess: () => { setName(''); setNewColor('#6b7280'); setShowNewPalette(false); setValidationError(null); setNewParentId('') },
         onError: (error) => {
           const axiosError = error as AxiosError<{ code: string; message: string }>
           if (axiosError.response?.status === 409) {
@@ -266,14 +295,26 @@ export function CategoriesSection() {
         <div>
           <h1 className="text-xl font-bold text-gray-900">Categorias</h1>
           <p className="text-xs text-gray-400 mt-0.5">
-            {(categories ?? []).length} categorias · clique no lápis para editar nome e cor
+            {(categories ?? []).length} categorias · clique no lápis para editar nome, cor e categoria mãe
           </p>
         </div>
       </div>
 
+      <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+        {(['despesa', 'receita'] as const).map((k) => (
+          <button
+            key={k}
+            onClick={() => { setKind(k); setNewParentId('') }}
+            className={`rounded-lg px-4 py-1.5 text-sm font-medium transition ${kind === k ? (k === 'despesa' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700') : 'text-gray-500 hover:text-gray-700'}`}
+          >
+            {k === 'despesa' ? 'Despesas' : 'Receitas'} ({(categories ?? []).filter((c) => (c.kind ?? 'despesa') === k).length})
+          </button>
+        ))}
+      </div>
+
       {/* Formulário de criação */}
       <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-gray-700 mb-3">Nova categoria</h2>
+        <h2 className="text-sm font-semibold text-gray-700 mb-3">Nova categoria de {kind === 'despesa' ? 'despesa' : 'receita'}</h2>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="flex items-start gap-2">
             {/* Color dot button */}
@@ -302,6 +343,15 @@ export function CategoriesSection() {
               {validationError && (
                 <p className="mt-1.5 text-xs text-red-600" role="alert">{validationError}</p>
               )}
+              <select
+                value={newParentId}
+                onChange={(e) => setNewParentId(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-600"
+                aria-label="Categoria mãe"
+              >
+                <option value="">Categoria principal</option>
+                {parents.map((p) => <option key={p.id} value={p.id}>Subcategoria de {p.name}</option>)}
+              </select>
             </div>
             <button
               type="submit"
@@ -338,16 +388,19 @@ export function CategoriesSection() {
         <div className="flex justify-center py-10">
           <div className="h-6 w-6 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" />
         </div>
-      ) : (categories ?? []).length === 0 ? (
+      ) : tree.length === 0 ? (
         <p className="text-sm text-gray-400 text-center py-8">Nenhuma categoria encontrada.</p>
       ) : (
         <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
           <ul className="divide-y divide-gray-50">
-            {(categories ?? []).map((category) => (
+            {tree.map(({ category, depth }) => (
               <CategoryRow
-                key={category.id}
+                key={`${category.id}-${category.parentId ?? ''}`}
                 category={category}
-                onUpdate={async (id, newName, color) => { await updateMutation.mutateAsync({ id, name: newName, color }) }}
+                depth={depth}
+                parents={parents}
+                hasChildren={ofKind.some((c) => c.parentId === category.id)}
+                onUpdate={async (id, newName, color, parentId) => { await updateMutation.mutateAsync({ id, name: newName, color, parentId }) }}
                 onDelete={(id) => { setActionError(null); deleteMutation.mutate(id) }}
                 isDeleting={deleteMutation.isPending}
               />

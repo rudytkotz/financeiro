@@ -6,6 +6,7 @@ import { useDependents } from '@/hooks/useDependents'
 import { useAccounts } from '@/hooks/useAccounts'
 import AccountSelect from '@/components/AccountSelect'
 import { toast } from '@/lib/toast'
+import { CategoryOptions } from '@/lib/categories'
 
 const inputCls = 'w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20'
 
@@ -72,7 +73,7 @@ export default function RulesSection() {
             <label htmlFor="rule-cat" className="mb-1 block text-xs font-medium text-gray-500">Categoria</label>
             <select id="rule-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputCls}>
               <option value="">Não mudar</option>
-              {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <CategoryOptions categories={categories} />
             </select>
           </div>
           <div>

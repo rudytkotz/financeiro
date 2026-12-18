@@ -608,10 +608,11 @@ function TelegramTip() {
 // ---------------------------------------------------------------------------
 
 function CategoryBars({ items, colorFor, onSelect }: {
-  items: { categoryId: string | null; categoryName: string; amount: number; percentage: number }[]
+  items: { categoryId: string | null; categoryName: string; amount: number; percentage: number; children?: { categoryId: string; categoryName: string; amount: number }[] }[]
   colorFor: (categoryId: string | null, index: number) => string
   onSelect: (categoryId: string) => void
 }) {
+  const [open, setOpen] = useState<string | null>(null)
   const sorted = [...items].sort((a, b) => b.amount - a.amount)
   const max = sorted[0]?.amount ?? 0
   return (
@@ -637,6 +638,28 @@ function CategoryBars({ items, colorFor, onSelect }: {
               <div className="h-full rounded-full" style={{ width: `${max > 0 ? (c.amount / max) * 100 : 0}%`, background: colorFor(c.categoryId, i) }} />
             </div>
           </button>
+          {c.children && c.children.length > 0 && (
+            <div className="pl-6">
+              <button
+                onClick={() => setOpen(open === c.categoryId ? null : c.categoryId)}
+                className="text-[11px] text-gray-400 hover:text-primary"
+              >
+                {open === c.categoryId ? 'Ocultar subcategorias' : `Ver ${c.children.length} subcategoria(s)`}
+              </button>
+              {open === c.categoryId && (
+                <ul className="mt-1 space-y-0.5">
+                  {c.children.map((ch) => (
+                    <li key={ch.categoryId}>
+                      <button onClick={() => onSelect(ch.categoryId)} className="flex w-full items-center justify-between rounded px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50">
+                        <span>↳ {ch.categoryName}</span>
+                        <span className="font-medium text-gray-800">{formatCurrency(ch.amount)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>

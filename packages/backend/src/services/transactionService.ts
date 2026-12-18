@@ -127,7 +127,8 @@ export async function listTransactions(params: ListTransactionsParams = {}, user
 
   // Filtro por categoria
   if (categoryId) {
-    conditions.push(eq(transactions.categoryId, categoryId))
+    // Categoria mãe inclui as subcategorias
+    conditions.push(sql`(${transactions.categoryId} = ${categoryId} OR ${transactions.categoryId} IN (SELECT id FROM categories WHERE parent_id = ${categoryId}))`)
   }
 
   // Filtro por intervalo de datas

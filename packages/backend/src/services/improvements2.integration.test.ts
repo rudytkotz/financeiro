@@ -92,4 +92,26 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     // A ocorrência do mês foi gerada como receita e é a única renda contada
     expect(dash.totalIncome).toBe(450000)
   })
+
+  it('10: subcategorias somam na mãe e filtram junto; receita separada', async () => {
+    const cat = await import('./categoryService.js')
+    const { getDashboard } = await import('./dashboardService.js')
+    const casa = await cat.createCategory(`Casa ${randomUUID().slice(0, 4)}`, userId)
+    const luz = await cat.createCategory(`Luz ${randomUUID().slice(0, 4)}`, userId, null, { parentId: casa.id })
+    expect(luz.parentId).toBe(casa.id)
+    await expect(cat.createCategory(`Neta ${randomUUID().slice(0, 4)}`, userId, null, { parentId: luz.id })).rejects.toMatchObject({ statusCode: 422 })
+    await expect(cat.renameCategory(casa.id, casa.name, userId, undefined, { parentId: catFood })).rejects.toMatchObject({ statusCode: 422 })
+    const bonus = await cat.createCategory(`Bônus ${randomUUID().slice(0, 4)}`, userId, null, { kind: 'receita' })
+    expect(bonus.kind).toBe('receita')
+    const d = `${month}-02`
+    await tx.createTransaction({ date: d, description: 'Conta de luz', amount: 15000, categoryId: luz.id, accountId: checking, paymentMethod: 'pix' }, userId)
+    await tx.createTransaction({ date: d, description: 'Faxina', amount: 10000, categoryId: casa.id, accountId: checking, paymentMethod: 'pix' }, userId)
+    const dash = await getDashboard(month, userId)
+    const row = dash.expensesByCategory.find((c) => c.categoryId === casa.id)!
+    expect(row.amount).toBe(25000)
+    expect(row.children?.map((c) => c.categoryId)).toEqual([luz.id])
+    const list = await tx.listTransactions({ month, categoryId: casa.id }, userId)
+    const items = Array.isArray(list) ? list : (list as { transactions: unknown[] }).transactions
+    expect(items.length).toBe(2)
+  })
 })
