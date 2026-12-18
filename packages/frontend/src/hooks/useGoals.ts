@@ -25,6 +25,9 @@ export function useGoalContributions(goalId: string | null) {
 
 function invalidate(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['goals'] })
+  // Aporte em meta ligada a conta vira transferência
+  qc.invalidateQueries({ queryKey: ['accounts'] })
+  qc.invalidateQueries({ queryKey: ['transactions'] })
 }
 
 export function useCreateGoal() {

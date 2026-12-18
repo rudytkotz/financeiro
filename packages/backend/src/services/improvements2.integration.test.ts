@@ -114,4 +114,17 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     const items = Array.isArray(list) ? list : (list as { transactions: unknown[] }).transactions
     expect(items.length).toBe(2)
   })
+
+  it('11: aporte em meta ligada a conta vira transferência', async () => {
+    const goalsSvc = await import('./goalService.js')
+    const { listAccounts } = await import('./accountService.js')
+    const [savings] = await db.insert(accounts).values({ name: 'Reserva', type: 'poupanca', userId }).returning()
+    const goal = await goalsSvc.createGoal({ name: 'Viagem', targetAmount: 1000000, targetDate: addDaysISO(today, 300), accountId: savings.id }, userId)
+    const before = (await listAccounts(userId)).find((a) => a.id === checking)!.currentBalance
+    const after = await goalsSvc.addContribution(goal.id, { amount: 20000, date: today, fromAccountId: checking }, userId)
+    expect(after.currentAmount).toBe(20000)
+    expect(after.monthlyNeeded).toBeGreaterThan(0)
+    const now = (await listAccounts(userId)).find((a) => a.id === checking)!.currentBalance
+    expect(before - now).toBe(20000)
+  })
 })

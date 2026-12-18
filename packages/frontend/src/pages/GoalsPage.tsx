@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useGoals, useCreateGoal, useDeleteGoal, useAddContribution } from '@/hooks/useGoals'
 import { useAccounts } from '@/hooks/useAccounts'
 import AccountSelect from '@/components/AccountSelect'
-import type { Goal } from '@financeiro/shared'
+import type { Goal, Account } from '@financeiro/shared'
 import { Target, Plus, Trash2, PiggyBank, Check, Link2 } from 'lucide-react'
 
 function formatCurrency(cents: number) {
@@ -105,7 +105,7 @@ export default function GoalsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {(goals ?? []).map((goal) => (
-            <GoalCard key={goal.id} goal={goal} linkedAccountName={accountName(goal.accountId)} onDelete={() => { if (confirm(`Excluir a meta "${goal.name}"? Os aportes registrados também serão apagados.`)) deleteGoal.mutate(goal.id) }} />
+            <GoalCard key={goal.id} goal={goal} accounts={(accounts ?? []).filter((a) => !a.archived && a.type !== 'cartao' && a.id !== goal.accountId)} linkedAccountName={accountName(goal.accountId)} onDelete={() => { if (confirm(`Excluir a meta "${goal.name}"? Os aportes registrados também serão apagados.`)) deleteGoal.mutate(goal.id) }} />
           ))}
         </div>
       )}
@@ -113,10 +113,21 @@ export default function GoalsPage() {
   )
 }
 
-function GoalCard({ goal, linkedAccountName, onDelete }: { goal: Goal; linkedAccountName: string | null; onDelete: () => void }) {
+const PACE_LABEL: Record<Goal['pace'], { text: string; cls: string } | null> = {
+  concluida: null,
+  sem_prazo: null,
+  no_ritmo: { text: 'No ritmo', cls: 'bg-emerald-50 text-emerald-700' },
+  atrasada: { text: 'Atrasada', cls: 'bg-amber-50 text-amber-700' },
+  vencida: { text: 'Prazo vencido', cls: 'bg-red-50 text-red-700' },
+}
+
+function GoalCard({ goal, accounts, linkedAccountName, onDelete }: { goal: Goal; accounts: Account[]; linkedAccountName: string | null; onDelete: () => void }) {
   const addContribution = useAddContribution()
   const [adding, setAdding] = useState(false)
   const [value, setValue] = useState('')
+  const [fromAccountId, setFromAccountId] = useState('')
+  const [withdraw, setWithdraw] = useState(false)
+  const paceLabel = PACE_LABEL[goal.pace]
 
   const pct = Math.min(goal.percentage, 100)
   const complete = goal.currentAmount >= goal.targetAmount
@@ -126,9 +137,10 @@ function GoalCard({ goal, linkedAccountName, onDelete }: { goal: Goal; linkedAcc
   function save() {
     const cents = parseCurrency(value)
     if (cents <= 0) { setAdding(false); return }
+    if (isLinked && !fromAccountId) return
     addContribution.mutate(
-      { goalId: goal.id, payload: { amount: cents, date: today() } },
-      { onSuccess: () => { setValue(''); setAdding(false) } },
+      { goalId: goal.id, payload: { amount: withdraw ? -cents : cents, date: today(), fromAccountId: isLinked ? fromAccountId : null } },
+      { onSuccess: () => { setValue(''); setAdding(false); setWithdraw(false) } },
     )
   }
 
@@ -161,25 +173,47 @@ function GoalCard({ goal, linkedAccountName, onDelete }: { goal: Goal; linkedAcc
         <p className={`mt-1 text-[11px] ${complete ? 'text-emerald-600 font-semibold' : 'text-gray-400'}`}>
           {complete ? '🎉 Meta atingida!' : `${goal.percentage.toFixed(0)}% · faltam ${formatCurrency(goal.remaining)}`}
         </p>
+        {!complete && goal.monthlyNeeded != null && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            {paceLabel && <span className={`rounded-full px-2 py-0.5 font-medium ${paceLabel.cls}`}>{paceLabel.text}</span>}
+            <span className="text-gray-600">
+              {goal.pace === 'vencida'
+                ? `Faltam ${formatCurrency(goal.monthlyNeeded)} e o prazo já passou`
+                : `Guarde ${formatCurrency(goal.monthlyNeeded)}/mês por ${goal.monthsLeft} ${goal.monthsLeft === 1 ? 'mês' : 'meses'}`}
+            </span>
+            {goal.pace === 'atrasada' && goal.expectedByNow != null && (
+              <span className="text-gray-400">(o esperado hoje era {formatCurrency(goal.expectedByNow)})</span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="mt-4">
-        {isLinked ? (
-          <p className="rounded-lg bg-gray-50 py-2 text-center text-[11px] text-gray-400">
-            Progresso automático pelo saldo da conta vinculada.
-          </p>
-        ) : adding ? (
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-400">R$</span>
-            <input autoFocus value={value} inputMode="decimal" onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setAdding(false) }}
-              placeholder="Valor do aporte"
-              className="flex-1 rounded-lg border border-primary/40 px-3 py-1.5 text-sm focus:outline-none" />
-            <button onClick={save} disabled={addContribution.isPending} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"><Check className="h-4 w-4" /></button>
+        {adding ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-400">R$</span>
+              <input autoFocus value={value} inputMode="decimal" onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setAdding(false) }}
+                placeholder={withdraw ? 'Valor da retirada' : 'Valor do aporte'}
+                className="flex-1 rounded-lg border border-primary/40 px-3 py-1.5 text-sm focus:outline-none" />
+              <button onClick={save} disabled={addContribution.isPending || (isLinked && !fromAccountId)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"><Check className="h-4 w-4" /></button>
+            </div>
+            {isLinked && (
+              <select value={fromAccountId} onChange={(e) => setFromAccountId(e.target.value)}
+                className="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700">
+                <option value="">{withdraw ? 'Devolver para qual conta?' : 'Tirar de qual conta?'}</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            )}
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-500">
+              <input type="checkbox" checked={withdraw} onChange={(e) => setWithdraw(e.target.checked)} /> É uma retirada
+            </label>
+            {isLinked && <p className="text-[10px] text-gray-400">Vira uma transferência entre as contas, e o saldo da meta acompanha.</p>}
           </div>
         ) : (
           <button onClick={() => setAdding(true)} className="w-full rounded-lg border border-dashed border-gray-300 py-2 text-xs font-medium text-gray-500 hover:border-primary/40 hover:text-primary transition">
-            + Registrar aporte
+            + {isLinked ? 'Transferir para a meta' : 'Registrar aporte'}
           </button>
         )}
       </div>

@@ -268,6 +268,7 @@ export const addContributionSchema = z.object({
   amount: z.number().int().refine((n) => n !== 0, 'O valor não pode ser zero.'),
   date: dateISO,
   note: z.string().trim().max(120).nullable().optional(),
+  fromAccountId: uuid.nullable().optional(),
 })
 
 // ---------------------------------------------------------------------------

@@ -135,6 +135,13 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
   const goalRows = await listGoals(userId)
   for (const g of goalRows) {
     if (g.archived) continue
+    if (g.pace === 'atrasada' && g.monthlyNeeded && g.targetDate) {
+      alerts.push({
+        kind: 'goal',
+        severity: 'warning',
+        message: `Meta "${g.name}" está atrasada: guarde ${formatCurrency(g.monthlyNeeded)} por mês para chegar até ${formatDay(g.targetDate)}/${g.targetDate.slice(0, 4)}.`,
+      })
+    }
     if (g.targetAmount > 0 && g.currentAmount >= g.targetAmount) {
       alerts.push({
         kind: 'goal',

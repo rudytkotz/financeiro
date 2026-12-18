@@ -73,6 +73,10 @@ export interface Goal {
   createdAt: string
   percentage: number       // currentAmount / targetAmount * 100
   remaining: number        // centavos
+  monthsLeft: number | null
+  monthlyNeeded: number | null   // quanto guardar por mês para chegar no prazo
+  expectedByNow: number | null   // quanto já deveria ter num ritmo constante
+  pace: 'concluida' | 'no_ritmo' | 'atrasada' | 'sem_prazo' | 'vencida'
 }
 
 export interface GoalContribution {
@@ -96,6 +100,7 @@ export interface AddContributionPayload {
   amount: number
   date: string
   note?: string | null
+  fromAccountId?: string | null   // gera transferência para a conta da meta
 }
 
 // Projeção / saúde financeira
