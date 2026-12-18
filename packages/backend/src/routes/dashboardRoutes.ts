@@ -10,10 +10,12 @@ const dashboardRoutes: FastifyPluginAsync = async (app) => {
     const { month, dependentId, paymentMethod } = parse(dashboardQuerySchema, request.query)
 
     // Traduz 'none' para null (transações sem dependente)
-    const resolvedDependentId = dependentId === 'none' ? null : dependentId
+    const dependentIds = dependentId.length > 0
+      ? dependentId.map((d) => (d === 'none' ? null : d))
+      : undefined
 
     const summary = await getDashboard(month, getUserId(request), {
-      dependentId: resolvedDependentId,
+      dependentIds,
       paymentMethod: paymentMethod || undefined,
     })
     return reply.send(summary)

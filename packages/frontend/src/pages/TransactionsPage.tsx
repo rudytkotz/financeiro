@@ -13,6 +13,7 @@ import {
 import TransactionModal from '@/components/TransactionModal'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import DependentSelector from '@/components/DependentSelector'
+import DependentMultiSelect, { PERSONAL_ID } from '@/components/DependentMultiSelect'
 import type { Transaction, Category, Dependent, Account } from '@financeiro/shared'
 import {
   ArrowUpDown, ArrowUp, ArrowDown, Trash2,
@@ -98,7 +99,8 @@ function TransactionsSection() {
   const initialMonth = navState?.month ?? getCurrentMonth()
   const [month, setMonth] = useState(initialMonth)
   const [categoryId, setCategoryId] = useState('')
-  const [dependentId, setDependentId] = useState('')
+  // Vários dependentes ao mesmo tempo; PERSONAL_ID = Pessoal (sem dependente). Vazio = todos.
+  const [dependentIds, setDependentIds] = useState<string[]>([])
   const [accountId, setAccountId] = useState(navState?.accountId ?? '')
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('')
   const [searchText, setSearchText] = useState('')
@@ -149,11 +151,9 @@ function TransactionsSection() {
       // "Sem categoria" — filtrado no frontend
       list = list.filter((t) => !t.categoryId)
     }
-    if (dependentId === '__none__') {
-      // "Pessoal" — transações sem dependente
-      list = list.filter((t) => t.dependentId === null)
-    } else if (dependentId) {
-      list = list.filter((t) => t.dependentId === dependentId)
+    if (dependentIds.length > 0) {
+      const selected = new Set(dependentIds)
+      list = list.filter((t) => selected.has(t.dependentId ?? PERSONAL_ID))
     }
     if (paymentMethodFilter) list = list.filter((t) => (t as any).paymentMethod === paymentMethodFilter)
     if (accountId) list = list.filter((t) => t.accountId === accountId)
@@ -188,7 +188,7 @@ function TransactionsSection() {
       }
       return sortDir === 'asc' ? cmp : -cmp
     })
-  }, [rawTransactions, categoryId, dependentId, accountId, paymentMethodFilter, searchText, sortField, sortDir, categoryMap, dependents])
+  }, [rawTransactions, categoryId, dependentIds, accountId, paymentMethodFilter, searchText, sortField, sortDir, categoryMap, dependents])
 
   // Receitas entram como entrada (sinal invertido), junto com reembolsos
   const total = useMemo(() => transactions.reduce((s, t) => s + outflowAmount(t), 0), [transactions])
@@ -239,7 +239,7 @@ function TransactionsSection() {
       .sort((a, b) => b.total - a.total)
   }, [rawTransactions, dependents])
 
-  const activeFilterCount = [categoryId, dependentId, accountId, paymentMethodFilter, searchText].filter(Boolean).length
+  const activeFilterCount = [categoryId, dependentIds.length > 0, accountId, paymentMethodFilter, searchText].filter(Boolean).length
 
   // Handlers
   const handleSort = useCallback((field: SortField) => {
@@ -248,7 +248,7 @@ function TransactionsSection() {
       setSortDir(field === 'amount' || field === 'installment' ? 'desc' : 'asc'); return field
     })
   }, [])
-  const clearFilters = () => { setCategoryId(''); setDependentId(''); setAccountId(''); setPaymentMethodFilter(''); setSearchText('') }
+  const clearFilters = () => { setCategoryId(''); setDependentIds([]); setAccountId(''); setPaymentMethodFilter(''); setSearchText('') }
   function handleOpenCreate() { setEditingTransaction(null); setModalOpen(true) }
   function handleCloseModal() { setModalOpen(false); setEditingTransaction(null) }
   async function handleSubmit(data: { date: string; description: string; amount: number; categoryId: string; dependentId: string | null; accountId: string | null; kind: 'despesa' | 'receita'; operationType: 'despesa' | 'reembolso'; installmentTotal: number; paymentMethod: string; tags: string | null; attachmentUrl: string | null; attachmentName: string | null }) {
@@ -424,16 +424,20 @@ function TransactionsSection() {
             <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
               <div className="flex items-center justify-between border-b border-gray-50 px-4 py-2.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Por dependente</span>
-                {dependentId && <button onClick={() => setDependentId('')} className="text-[10px] text-primary hover:underline font-medium">Limpar filtro</button>}
+                <span className="flex items-center gap-2">
+                  <span className="text-[10px] text-gray-400 hidden sm:inline">Toque para marcar um ou mais</span>
+                  {dependentIds.length > 0 && <button onClick={() => setDependentIds([])} className="text-[10px] text-primary hover:underline font-medium">Limpar filtro</button>}
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <div className="flex gap-0 min-w-max">
                   {depSummary.map((dep) => {
                     const pct = totalExpenses > 0 ? Math.min((dep.total / totalExpenses) * 100, 100) : 0
-                    const isActive = dependentId === dep.id
+                    const isActive = dependentIds.includes(dep.id)
                     return (
                       <button key={dep.id}
-                        onClick={() => setDependentId(isActive ? '' : dep.id)}
+                        aria-pressed={isActive}
+                        onClick={() => setDependentIds((prev) => isActive ? prev.filter((x) => x !== dep.id) : [...prev, dep.id])}
                         className={`flex-shrink-0 flex flex-col items-center px-4 py-3 border-r border-gray-50 last:border-r-0 transition min-w-[100px] ${isActive ? 'bg-violet-50' : 'hover:bg-gray-50/70'}`}>
                         {/* Avatar */}
                         <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold mb-1.5 ${isActive ? 'bg-violet-500 text-white' : 'bg-violet-100 text-violet-600'}`}>
@@ -497,10 +501,7 @@ function TransactionsSection() {
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold text-gray-400 uppercase">Dependente</label>
-              <select value={dependentId} onChange={(e) => setDependentId(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary">
-                <option value="">Todos</option>
-                {(dependents ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
+              <DependentMultiSelect dependents={dependents ?? []} value={dependentIds} onChange={setDependentIds} />
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold text-gray-400 uppercase">Conta</label>

@@ -77,8 +77,13 @@ export const monthQuerySchema = z.object({
 
 export const dashboardQuerySchema = z.object({
   month: month,
-  // 'none' = pessoal (sem dependente); uuid = dependente específico
-  dependentId: z.union([z.literal('none'), uuid]).optional(),
+  // Lista separada por vírgula: 'none' = pessoal (sem dependente); uuid = dependente.
+  // Ex.: "none,<uuid1>,<uuid2>". Vazio/ausente = todos.
+  dependentId: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : []))
+    .pipe(z.array(z.union([z.literal('none'), uuid])).max(100)),
   paymentMethod: paymentMethod.optional(),
 })
 

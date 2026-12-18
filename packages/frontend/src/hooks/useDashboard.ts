@@ -4,7 +4,7 @@ import type { DashboardSummary } from '@financeiro/shared'
 
 export interface DashboardParams {
   month: string
-  dependentId?: string  // '' = todos, 'none' = pessoal (sem dependente), uuid = dependente específico
+  dependentId?: string  // '' = todos; lista separada por vírgula de 'none' (pessoal) e/ou uuids
   paymentMethod?: string // '' = todos
 }
 

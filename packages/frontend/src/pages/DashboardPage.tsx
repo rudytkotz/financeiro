@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Ba
 import { Link } from 'react-router-dom'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useDependents } from '@/hooks/useDependents'
+import DependentMultiSelect, { PERSONAL_ID } from '@/components/DependentMultiSelect'
 import { useCategories } from '@/hooks/useCategories'
 import { usePortfolioSummary } from '@/hooks/useInvestments'
 import { useFinancialHealth } from '@/hooks/useFinancialHealth'
@@ -49,11 +50,13 @@ function formatMonthLabel(month: string): string {
 export default function DashboardPage() {
   const isNarrow = useIsNarrow()
   const [month, setMonth] = useState(getCurrentMonth)
-  const [catDependentId, setCatDependentId] = useState('')
+  const [catDependentIds, setCatDependentIds] = useState<string[]>([])
   const [catPaymentMethod, setCatPaymentMethod] = useState('')
   const { data: dashboard, isLoading, isError, refetch } = useDashboard({
     month,
-    dependentId: catDependentId || undefined,
+    dependentId: catDependentIds.length > 0
+      ? catDependentIds.map((id) => (id === PERSONAL_ID ? 'none' : id)).join(',')
+      : undefined,
     paymentMethod: catPaymentMethod || undefined,
   })
   const { data: dependents } = useDependents()
@@ -220,18 +223,13 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                   {/* Filtro por dependente */}
-                  <select
-                    value={catDependentId}
-                    onChange={(e) => setCatDependentId(e.target.value)}
-                    className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-primary"
-                    aria-label="Filtrar por dependente"
-                  >
-                    <option value="">Todos os dependentes</option>
-                    <option value="none">Pessoal (sem dependente)</option>
-                    {(dependents ?? []).map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
+                  <DependentMultiSelect
+                    dependents={dependents ?? []}
+                    value={catDependentIds}
+                    onChange={setCatDependentIds}
+                    className="w-44"
+                    buttonClassName="py-1.5"
+                  />
                   {/* Filtro por forma de pagamento */}
                   <select
                     value={catPaymentMethod}

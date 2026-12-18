@@ -1,4 +1,4 @@
-import { eq, and, isNull, sql } from 'drizzle-orm'
+import { eq, and, or, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { transactions, categories, dependents, income } from '../db/schema.js'
 
@@ -68,7 +68,8 @@ function monthCondition(month: string) {
 // ---------------------------------------------------------------------------
 
 export interface DashboardFilters {
-  dependentId?: string | null   // null = sem dependente (pessoal), undefined = todos
+  /** Dependentes a incluir; null na lista = sem dependente (pessoal). undefined/vazio = todos. */
+  dependentIds?: (string | null)[]
   paymentMethod?: string        // filtra por forma de pagamento
 }
 
@@ -140,10 +141,14 @@ export async function getDashboard(month: string, userId?: string, filters: Dash
   // 4. Gastos por categoria (com filtros opcionais de dependente e forma de pagamento)
   // Monta condições extras de forma segura usando Drizzle ORM
   const catExtraConds: ReturnType<typeof eq>[] = []
-  if (filters.dependentId === null) {
-    catExtraConds.push(isNull(transactions.dependentId) as any)
-  } else if (filters.dependentId) {
-    catExtraConds.push(eq(transactions.dependentId, filters.dependentId) as any)
+  if (filters.dependentIds && filters.dependentIds.length > 0) {
+    const ids = filters.dependentIds.filter((d): d is string => d !== null)
+    const includePersonal = filters.dependentIds.includes(null)
+    const parts = [
+      ...(ids.length > 0 ? [inArray(transactions.dependentId, ids)] : []),
+      ...(includePersonal ? [isNull(transactions.dependentId)] : []),
+    ]
+    catExtraConds.push((parts.length === 1 ? parts[0] : or(...parts)) as any)
   }
   if (filters.paymentMethod) {
     catExtraConds.push(eq(transactions.paymentMethod, filters.paymentMethod) as any)
