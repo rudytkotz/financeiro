@@ -260,6 +260,13 @@
       "when": 1727600000000,
       "tag": "0036_investments_v5",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1727700000000,
+      "tag": "0037_pluggy",
+      "breakpoints": true
     }
   ]
 }

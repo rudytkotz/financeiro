@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
-import { Users, ShieldCheck, Download, Upload, Trash2, Eye, Sparkles, LogOut } from 'lucide-react'
+import { Users, ShieldCheck, Download, Upload, Trash2, Eye, Sparkles, LogOut, Landmark, RefreshCw } from 'lucide-react'
 import {
   useShares, useCreateShare, useUpdateShare, useDeleteShare,
   useSecurity, useChangePassword, useLogoutEverywhere, useSetTwoFactor,
   useRestoreBackup, downloadBackup,
+  usePluggy, useLinkPluggyItem, useUnlinkPluggyItem, useMapPluggyAccount, useSyncPluggy,
 } from '@/hooks/useSettings'
+import { useAccounts } from '@/hooks/useAccounts'
 import { getActAs, setActAs } from '@/lib/api'
-import { toast } from '@/lib/toast'
+import { toast, errorMessage } from '@/lib/toast'
 import OnboardingWizard from '@/components/OnboardingWizard'
 
 const input = 'rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -45,6 +47,7 @@ export default function SettingsPage() {
         </div>
       ) : (
         <>
+          <BanksCard />
           <SharingCard />
           <SecurityCard />
           <BackupCard />
@@ -228,6 +231,76 @@ function BackupCard() {
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) handleFile(f) }} />
       </div>
       <p className="mt-2 text-xs text-gray-400">Restaurar só aceita backups da sua própria conta e substitui tudo o que existe hoje.</p>
+    </Card>
+  )
+}
+
+function BanksCard() {
+  const { data } = usePluggy()
+  const { data: appAccounts } = useAccounts()
+  const link = useLinkPluggyItem()
+  const unlink = useUnlinkPluggyItem()
+  const map = useMapPluggyAccount()
+  const sync = useSyncPluggy()
+  const [itemId, setItemId] = useState('')
+
+  if (!data?.enabled) return null
+  const items = [...new Set(data.accounts.map((a) => a.itemId))]
+  const active = (appAccounts ?? []).filter((a) => !a.archived)
+
+  return (
+    <Card icon={Landmark} title="Bancos conectados (Open Finance)" subtitle="Lançamentos dos seus bancos chegam sozinhos a cada 6 horas pela Pluggy, entram na caixa Para revisar e passam pelas suas regras de categoria.">
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => {
+        e.preventDefault()
+        if (itemId.trim()) link.mutate(itemId.trim(), { onSuccess: () => setItemId('') })
+      }}>
+        <input value={itemId} onChange={(e) => setItemId(e.target.value)} placeholder="itemId do banco (Passport › Acesso à API)" className={`${input} flex-1 min-w-[220px] font-mono text-xs`} />
+        <button type="submit" disabled={link.isPending || !itemId.trim()} className={btnPrimary}>{link.isPending ? 'Lendo contas...' : 'Vincular banco'}</button>
+      </form>
+
+      {items.map((item) => (
+        <div key={item} className="mt-4">
+          <div className="mb-1 flex items-center justify-between">
+            <p className="font-mono text-[10px] text-gray-400">{item}</p>
+            <button onClick={() => { if (confirm('Desvincular este banco? Os lançamentos já importados continuam.')) unlink.mutate(item) }} className="text-xs text-red-500 hover:underline">Desvincular</button>
+          </div>
+          <ul className="divide-y rounded-lg border">
+            {data.accounts.filter((a) => a.itemId === item).map((a) => {
+              const isCard = a.type === 'CREDIT'
+              const options = active.filter((acc) => (acc.type === 'cartao') === isCard)
+              return (
+                <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                  <div className="min-w-[160px] flex-1">
+                    <p className="font-medium text-gray-800">{a.name}{a.number ? ` · ${a.number}` : ''}</p>
+                    <p className="text-[11px] text-gray-400">
+                      {isCard ? 'Cartão de crédito' : 'Conta'}
+                      {a.lastSyncAt && ` · sincronizado ${new Date(a.lastSyncAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`}
+                    </p>
+                    {a.lastError && <p className="text-[11px] text-red-500">{a.lastError}</p>}
+                  </div>
+                  <select value={a.accountId ?? ''} onChange={(e) => map.mutate({ id: a.id, accountId: e.target.value || null })} className={`${input} py-1.5 text-xs`}>
+                    <option value="">Não importar</option>
+                    {options.map((acc) => <option key={acc.id} value={acc.id}>Entrar em: {acc.name}</option>)}
+                  </select>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+
+      {data.accounts.some((a) => a.accountId) && (
+        <button disabled={sync.isPending} className={`${btnGhost} mt-4 inline-flex items-center gap-1.5`} onClick={() => sync.mutate(undefined, {
+          onSuccess: (r) => {
+            if (r.errors.length) toast.error(`Alguns bancos falharam: ${r.errors.join('; ')}`)
+            else toast.success(r.created ? `${r.created} lançamento(s) novo(s), na caixa Para revisar` : 'Tudo em dia, nada novo')
+          },
+          onError: (err) => toast.error(errorMessage(err)),
+        })}>
+          <RefreshCw className={`h-4 w-4 ${sync.isPending ? 'animate-spin' : ''}`} /> {sync.isPending ? 'Sincronizando...' : 'Sincronizar agora'}
+        </button>
+      )}
+      <p className="mt-2 text-xs text-gray-400">Na primeira vez entram os últimos 90 dias. Pagamentos de fatura não são importados: use "Pagar fatura" no cartão para não contar duas vezes.</p>
     </Card>
   )
 }
