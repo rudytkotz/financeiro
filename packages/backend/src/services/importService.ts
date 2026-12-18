@@ -20,6 +20,8 @@ export interface ImportTransaction {
   portador?: string | null
   installmentCurrent?: number | null
   installmentTotal?: number | null
+  // Compra parcelada a que a parcela pertence (ver lib/purchase.ts)
+  purchaseId?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +154,7 @@ export async function saveImport(transactionList: ImportTransaction[], explicitR
         portador: t.portador ?? null,
         installmentCurrent: t.installmentCurrent ?? null,
         installmentTotal: t.installmentTotal ?? null,
+        purchaseId: t.purchaseId ?? null,
         source: 'csv' as const,
         importId: importRecord.id,
         referenceMonth,
@@ -195,15 +198,20 @@ export async function overwriteImport(
       )
       .limit(1)
 
-    // Mapa de categorização prévia: lower(description) -> { categoryId, dependentId }
+    // Categorização prévia, para reaplicar nos novos lançamentos:
+    //  - por compra (purchaseId) para parcelas, assim o dependente/categoria de
+    //    uma compra não "vaza" para outra com a mesma descrição;
+    //  - por descrição (lowercase) para lançamentos à vista.
     type CategorizationEntry = { categoryId: string | null; dependentId: string | null }
-    const categorizationMap = new Map<string, CategorizationEntry>()
+    const byPurchase = new Map<string, CategorizationEntry>()
+    const byDescription = new Map<string, CategorizationEntry>()
 
     if (existingImport) {
       // Buscar transações antigas que possuem categoryId ou dependentId preenchido
       const oldTransactions = await tx
         .select({
           description: transactions.description,
+          purchaseId: transactions.purchaseId,
           categoryId: transactions.categoryId,
           dependentId: transactions.dependentId,
         })
@@ -213,59 +221,48 @@ export async function overwriteImport(
             AND (${transactions.categoryId} IS NOT NULL OR ${transactions.dependentId} IS NOT NULL)`
         )
 
-      // Criar mapa: lower(description) -> { categoryId, dependentId }
       for (const t of oldTransactions) {
-        const key = t.description.toLowerCase()
-        if (!categorizationMap.has(key)) {
-          categorizationMap.set(key, {
-            categoryId: t.categoryId,
-            dependentId: t.dependentId,
-          })
+        const entry = { categoryId: t.categoryId, dependentId: t.dependentId }
+        if (t.purchaseId) {
+          if (!byPurchase.has(t.purchaseId)) byPurchase.set(t.purchaseId, entry)
+        } else {
+          const key = t.description.toLowerCase()
+          if (!byDescription.has(key)) byDescription.set(key, entry)
         }
       }
 
-      // Buscar as descrições + totais de parcelas da importação anterior
-      // para deletar as parcelas standalone (outros meses) associadas
-      const oldInstallmentInfo = await tx
-        .select({
-          description: transactions.description,
-          installmentTotal: transactions.installmentTotal,
-        })
+      // Compras parceladas da importação anterior
+      const oldPurchases = await tx
+        .selectDistinct({ purchaseId: transactions.purchaseId })
         .from(transactions)
-        .where(
-          and(
-            eq(transactions.importId, existingImport.id),
-            sql`${transactions.installmentTotal} IS NOT NULL`
-          )
-        )
+        .where(and(eq(transactions.importId, existingImport.id), sql`${transactions.purchaseId} IS NOT NULL`))
 
       // Deletar transações vinculadas à importação anterior
       await tx
         .delete(transactions)
         .where(eq(transactions.importId, existingImport.id))
 
-      // Deletar parcelas standalone (outros meses) das mesmas compras parceladas
-      // Isso evita duplicação cumulativa ao reimportar meses com parcelas
-      if (oldInstallmentInfo.length > 0) {
-        const standaloneKeys = oldInstallmentInfo
-          .filter(t => t.installmentTotal)
-          .map(t => ({ description: t.description, installmentTotal: t.installmentTotal! }))
+      // Parcelas de outros meses (geradas na importação, sem importId) de compras
+      // que NÃO estão mais na nova importação: removê-las. As que continuam são
+      // mantidas (com dependente/categoria já ajustados) e não são duplicadas,
+      // pois a nova importação filtra parcelas já existentes pelo purchaseId.
+      // Só apaga lançamentos importados (source 'csv') — nunca os manuais.
+      const newPurchaseIds = new Set(transactionList.map((t) => t.purchaseId).filter(Boolean))
+      const removedPurchaseIds = oldPurchases
+        .map((p) => p.purchaseId!)
+        .filter((id) => !newPurchaseIds.has(id))
 
-        // Deduplicar por description
-        const uniqueKeys = [...new Map(standaloneKeys.map(k => [k.description, k])).values()]
-
-        for (const { description, installmentTotal } of uniqueKeys) {
-          await tx
-            .delete(transactions)
-            .where(
-              and(
-                sql`${transactions.importId} IS NULL`,
-                eq(transactions.description, description),
-                eq(transactions.installmentTotal, installmentTotal),
-                userId ? eq(transactions.userId, userId) : sql`1=0`
-              )
+      if (removedPurchaseIds.length > 0) {
+        await tx
+          .delete(transactions)
+          .where(
+            and(
+              sql`${transactions.importId} IS NULL`,
+              eq(transactions.source, 'csv'),
+              inArray(transactions.purchaseId, removedPurchaseIds),
+              userId ? eq(transactions.userId, userId) : sql`1=0`
             )
-        }
+          )
       }
 
       // Deletar o registro de importação anterior
@@ -295,6 +292,7 @@ export async function overwriteImport(
         portador: t.portador ?? null,
         installmentCurrent: t.installmentCurrent ?? null,
         installmentTotal: t.installmentTotal ?? null,
+        purchaseId: t.purchaseId ?? null,
         source: 'csv' as const,
         importId: importRecord.id,
         referenceMonth,
@@ -304,13 +302,15 @@ export async function overwriteImport(
 
     // Reaplicar categorizações em batch: um único UPDATE por categoria única
     // em vez de N updates individuais
-    if (categorizationMap.size > 0) {
+    if (byPurchase.size > 0 || byDescription.size > 0) {
       // Agrupar transações inseridas por chave de categorização
       type BatchUpdate = { ids: string[]; categoryId: string | null; dependentId: string | null }
       const batchMap = new Map<string, BatchUpdate>()
 
       for (const inserted of insertedTransactions) {
-        const entry = categorizationMap.get(inserted.description.toLowerCase())
+        const entry = inserted.purchaseId
+          ? byPurchase.get(inserted.purchaseId)
+          : byDescription.get(inserted.description.toLowerCase())
         if (entry && (entry.categoryId || entry.dependentId)) {
           const key = `${entry.categoryId ?? ''}|${entry.dependentId ?? ''}`
           if (!batchMap.has(key)) {
@@ -373,6 +373,7 @@ export async function insertStandaloneTransactions(transactionList: ImportTransa
       portador: t.portador ?? null,
       installmentCurrent: t.installmentCurrent ?? null,
       installmentTotal: t.installmentTotal ?? null,
+      purchaseId: t.purchaseId ?? null,
       source: 'csv' as const,
       importId: null,
       referenceMonth: t.date.substring(0, 7), // derive month from date (YYYY-MM-01)
@@ -382,58 +383,53 @@ export async function insertStandaloneTransactions(transactionList: ImportTransa
 }
 
 /**
- * Filtra transações que já existem no banco com mesma combinação de
- * date + description + amount + installmentCurrent + installmentTotal + userId.
+ * Remove da lista as parcelas que já existem no banco: mesma compra
+ * (purchaseId) e mesmo número de parcela, para o mesmo usuário.
  *
- * Em vez de N queries (uma por transação), faz UMA query trazendo todos os
- * registros existentes para o usuário e mês relevantes, depois filtra em memória.
- * Isso elimina o N+1 e reduz o tempo de 65 queries para 1.
+ * Antes a comparação era por data, mas as parcelas geradas para outros meses
+ * ficam com data no dia 1 enquanto a fatura seguinte traz a data original da
+ * compra — a mesma parcela entrava duas vezes.
+ *
+ * `ignoreImportsOfMonth`: ao sobrescrever a importação de um mês, as parcelas
+ * dessa importação (que serão apagadas) não contam como existentes.
+ *
+ * Itens sem purchaseId (à vista) nunca são filtrados aqui.
  */
-export async function filterDuplicateInstallments(transactionList: ImportTransaction[], userId?: string): Promise<ImportTransaction[]> {
-  // Separar parceladas das não-parceladas — não-parceladas nunca são filtradas
-  const installmented = transactionList.filter(t => t.installmentCurrent && t.installmentTotal)
-  const nonInstallmented = transactionList.filter(t => !t.installmentCurrent || !t.installmentTotal)
-
+export async function filterDuplicateInstallments(
+  transactionList: ImportTransaction[],
+  userId?: string,
+  options: { ignoreImportsOfMonth?: string } = {},
+): Promise<ImportTransaction[]> {
+  const installmented = transactionList.filter(t => t.purchaseId && t.installmentCurrent)
   if (installmented.length === 0) return transactionList
+  if (!userId) return transactionList
 
-  // Buscar todas as parcelas existentes do usuário de uma vez só
-  // usando as datas como filtro para reduzir o resultado
-  const uniqueDates = [...new Set(installmented.map(t => t.date))]
+  const purchaseIds = [...new Set(installmented.map(t => t.purchaseId!))]
 
-  const userCondition = userId
-    ? sql`${transactions.userId} = ${userId}`
-    : sql`1=0`
+  const conditions = [
+    eq(transactions.userId, userId),
+    inArray(transactions.purchaseId, purchaseIds),
+  ]
+  if (options.ignoreImportsOfMonth) {
+    conditions.push(sql`(${transactions.importId} IS NULL OR ${transactions.importId} NOT IN (
+      SELECT ${imports.id} FROM ${imports}
+      WHERE ${imports.referenceMonth} = ${options.ignoreImportsOfMonth} AND ${imports.userId} = ${userId}
+    ))`)
+  }
 
   const existingRows = await db
     .select({
-      date: transactions.date,
-      description: transactions.description,
-      amount: transactions.amount,
+      purchaseId: transactions.purchaseId,
       installmentCurrent: transactions.installmentCurrent,
-      installmentTotal: transactions.installmentTotal,
     })
     .from(transactions)
-    .where(
-      and(
-        inArray(transactions.date, uniqueDates),
-        userCondition,
-        sql`${transactions.installmentCurrent} IS NOT NULL`
-      )
-    )
+    .where(and(...conditions))
 
-  // Criar um Set de chaves para lookup O(1)
-  const existingSet = new Set(
-    existingRows.map(r =>
-      `${r.date}|${r.description}|${r.amount}|${r.installmentCurrent}|${r.installmentTotal}`
-    )
+  const existingSet = new Set(existingRows.map(r => `${r.purchaseId}|${r.installmentCurrent}`))
+
+  return transactionList.filter(t =>
+    !(t.purchaseId && t.installmentCurrent && existingSet.has(`${t.purchaseId}|${t.installmentCurrent}`))
   )
-
-  const filteredInstallmented = installmented.filter(t => {
-    const key = `${t.date}|${t.description}|${t.amount}|${t.installmentCurrent}|${t.installmentTotal}`
-    return !existingSet.has(key)
-  })
-
-  return [...nonInstallmented, ...filteredInstallmented]
 }
 
 function buildTransactionSignature(t: Pick<ImportTransaction, 'date' | 'description' | 'amount' | 'dependentId' | 'accountId' | 'installmentCurrent' | 'installmentTotal'>): string {

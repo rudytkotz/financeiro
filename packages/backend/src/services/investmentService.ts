@@ -69,6 +69,11 @@ export interface PortfolioSummary {
  *    (o PM representa o custo de aquisição do que ainda se tem).
  *  - Se a quantidade zerar, o preço médio volta a 0.
  */
+/** Arredonda quantidades fracionadas a 8 casas, evitando "poeira" de ponto flutuante. */
+export function roundQty(value: number): number {
+  return Math.round(value * 1e8) / 1e8
+}
+
 export function computePosition(txs: InvestmentTransaction[]): { quantity: number; averagePrice: number; investedTotal: number } {
   // Ordenar por data crescente para processar na ordem correta
   const ordered = [...txs].sort((a, b) => a.date.localeCompare(b.date))
@@ -78,16 +83,16 @@ export function computePosition(txs: InvestmentTransaction[]): { quantity: numbe
 
   for (const tx of ordered) {
     if (tx.operation === 'compra') {
-      const cost = tx.quantity * tx.unitPrice + tx.fees
+      const cost = Math.round(tx.quantity * tx.unitPrice) + tx.fees
       totalCost += cost
-      quantity += tx.quantity
+      quantity = roundQty(quantity + tx.quantity)
     } else {
       // venda — reduz quantidade proporcionalmente ao custo médio
       if (quantity > 0) {
         const avgCost = totalCost / quantity
         const soldQty = Math.min(tx.quantity, quantity)
         totalCost -= Math.round(avgCost * soldQty)
-        quantity -= soldQty
+        quantity = roundQty(quantity - soldQty)
       }
       if (quantity <= 0) {
         quantity = 0
@@ -454,7 +459,7 @@ export async function getRvPositions(userId: string): Promise<RvPosition[]> {
     const quoteMap = isGeneric ? genericQuotes : b3Quotes
     const quote = investment.ticker ? quoteMap.get(investment.ticker.toUpperCase()) : undefined
     const currentPrice = quote ? Math.round(quote.price * 100) : null // reais → centavos
-    const currentvalueTotal = currentPrice !== null ? currentPrice * quantity : null
+    const currentvalueTotal = currentPrice !== null ? Math.round(currentPrice * quantity) : null
     const profitLoss = currentvalueTotal !== null ? currentvalueTotal - investedTotal : null
     const profitLossPct = profitLoss !== null && investedTotal > 0
       ? Math.round((profitLoss / investedTotal) * 10000) / 100
@@ -665,7 +670,7 @@ export async function getEvolution(userId: string): Promise<EvolutionPoint[]> {
 
   const contributions: Array<{ date: string; amount: number }> = []
   for (const tx of rvTxs) {
-    contributions.push({ date: tx.date, amount: tx.quantity * tx.unitPrice + tx.fees })
+    contributions.push({ date: tx.date, amount: Math.round(tx.quantity * tx.unitPrice) + tx.fees })
   }
   for (const inv of rfInvestments) {
     if (inv.applicationDate && inv.investedAmount) {

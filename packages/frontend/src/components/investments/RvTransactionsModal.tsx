@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { parseQuantity } from '@/lib/utils'
 import { useAddInvestmentTransaction, useDeleteInvestmentTransaction, useUpdateInvestmentTransaction } from '@/hooks/useInvestments'
 import type { RvPosition, InvestmentTransaction } from '@financeiro/shared'
 import { X, Plus, Trash2, ArrowDownCircle, ArrowUpCircle, Pencil, Check } from 'lucide-react'
@@ -36,7 +37,7 @@ export default function RvTransactionsModal({ position, onClose }: { position: R
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
     setError('')
-    const qty = Number(quantity)
+    const qty = parseQuantity(quantity)
     const unitPrice = brlToCents(price)
     if (!qty || qty <= 0) { setError('Quantidade inválida.'); return }
     if (!unitPrice) { setError('Preço inválido.'); return }
@@ -96,7 +97,7 @@ export default function RvTransactionsModal({ position, onClose }: { position: R
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="numeric" placeholder="Qtd"
+            <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="decimal" placeholder="Qtd"
               className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400" />
             <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="Preço R$"
               className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400" />
@@ -151,7 +152,7 @@ function TxRow({ tx, onDelete }: { tx: InvestmentTransaction; onDelete: () => vo
   }
 
   async function save() {
-    const qty = Number(quantity)
+    const qty = parseQuantity(quantity)
     const unitPrice = brlToCents(price)
     if (!qty || qty <= 0 || !unitPrice) return
     setSaving(true)
@@ -175,7 +176,7 @@ function TxRow({ tx, onDelete }: { tx: InvestmentTransaction; onDelete: () => vo
             className={`flex-1 rounded-lg border px-2 py-1 text-xs font-semibold ${operation === 'venda' ? 'border-red-400 bg-red-50 text-red-700' : 'border-gray-200 text-gray-500'}`}>Venda</button>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
-          <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="numeric" placeholder="Qtd"
+          <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="decimal" placeholder="Qtd"
             className="rounded-lg border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400" />
           <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="Preço"
             className="rounded-lg border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400" />

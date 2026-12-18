@@ -44,6 +44,7 @@ export const updateTransactionSchema = z.object({
   accountId: uuid.nullable().optional(),
   paymentMethod: paymentMethod.optional(),
   operationType: operationType.optional(),
+  kind: z.enum(['despesa', 'receita']).optional(),
   tags,
   attachmentUrl,
   attachmentName,

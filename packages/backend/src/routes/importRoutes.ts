@@ -13,6 +13,7 @@ import {
   type ImportTransaction,
 } from '../services/importService.js'
 import { getUserId } from '../lib/auth.js'
+import { offsetMonth, purchaseIdForInstallment } from '../lib/purchase.js'
 
 // ---------------------------------------------------------------------------
 // JSON Schema for POST /api/imports body validation
@@ -53,27 +54,6 @@ export const postImportsSchema = {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Offsets a YYYY-MM string by N months (positive = future, negative = past).
- */
-function offsetMonth(yearMonth: string, offset: number): string {
-  const [yearStr, monthStr] = yearMonth.split('-')
-  let year = parseInt(yearStr, 10)
-  let month = parseInt(monthStr, 10) - 1 + offset // 0-indexed
-
-  // Normalize
-  while (month < 0) {
-    month += 12
-    year -= 1
-  }
-  while (month > 11) {
-    month -= 12
-    year += 1
-  }
-
-  return `${year}-${String(month + 1).padStart(2, '0')}`
-}
 
 interface ValidationError {
   index: number
@@ -205,6 +185,13 @@ const importRoutes: FastifyPluginAsync = async (app) => {
         ? body.referenceMonth
         : calculateReferenceMonth(valid)
 
+      // Identificador da compra para cada parcela (o mesmo em todas as parcelas
+      // e em importações futuras da mesma compra)
+      const userId = getUserId(request)
+      for (const t of valid) {
+        t.purchaseId = purchaseIdForInstallment(userId, t, referenceMonth)
+      }
+
       // 3b. Expandir parcelas: para cada transação com installment, gerar as parcelas faltantes
       //     em outros meses. Ex: 2/3 no mês X → gerar 1/3 no mês X-1 e 3/3 no mês X+1
       //     Parcelas de outros meses são inseridas SEM importId (não pertencem a este import)
@@ -230,14 +217,24 @@ const importRoutes: FastifyPluginAsync = async (app) => {
               portador: t.portador,
               installmentCurrent: i,
               installmentTotal: total,
+              purchaseId: t.purchaseId,
             })
           }
         }
       }
 
+      const isDuplicate = await checkDuplicate(referenceMonth, userId)
+      const overwriting = isDuplicate && body.force === true
+
       // 'valid' contém apenas as transações do mês corrente (a parcela atual)
-      // Filtrar duplicatas: remover transações com parcela que já existem no banco
-      const transactionsToSave = await filterDuplicateInstallments(valid, getUserId(request))
+      // Filtrar duplicatas: remover parcelas que já existem no banco. Ao
+      // sobrescrever o mês, as parcelas da importação antiga não contam (elas
+      // serão apagadas e substituídas).
+      const transactionsToSave = await filterDuplicateInstallments(
+        valid,
+        userId,
+        overwriting ? { ignoreImportsOfMonth: referenceMonth } : {},
+      )
 
       // Se todas as transações eram duplicatas, inserir somente as de outros meses e retornar
       if (transactionsToSave.length === 0) {
@@ -250,8 +247,6 @@ const importRoutes: FastifyPluginAsync = async (app) => {
           message: 'Todas as parcelas já estavam cadastradas.',
         })
       }
-
-      const isDuplicate = await checkDuplicate(referenceMonth, getUserId(request))
 
       let importRecord
       if (isDuplicate && body.force !== true) {

@@ -1,4 +1,4 @@
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, isNull } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { transactions, categories, dependents, accounts } from '../db/schema.js'
 
@@ -22,7 +22,7 @@ function formatAmount(cents: number): string {
  * Se `month` for informado, filtra por referenceMonth.
  */
 export async function exportTransactionsCsv(userId: string, month?: string): Promise<string> {
-  const conds = [eq(transactions.userId, userId)]
+  const conds = [eq(transactions.userId, userId), isNull(transactions.deletedAt)]
   if (month && /^\d{4}-\d{2}$/.test(month)) {
     conds.push(eq(transactions.referenceMonth, month))
   }

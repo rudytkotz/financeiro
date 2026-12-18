@@ -4,6 +4,7 @@ import { transactions, categories, dependents, imports } from '../db/schema.js'
 import type { Transaction } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
+import { randomUUID } from 'node:crypto'
 
 export type { ServiceError }
 
@@ -49,6 +50,7 @@ export interface UpdateTransactionData {
   accountId?: string | null
   paymentMethod?: string
   operationType?: 'despesa' | 'reembolso'
+  kind?: 'despesa' | 'receita'
   tags?: string | null
   attachmentUrl?: string | null
   attachmentName?: string | null
@@ -238,6 +240,8 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
   const signedPer = amount < 0 ? -perInstallment : perInstallment
 
   const [baseYear, baseMonth, baseDay] = date.split('-').map(Number)
+  // Todas as parcelas desta compra compartilham o mesmo purchaseId
+  const purchaseId = randomUUID()
 
   const rows = Array.from({ length: parsedInstallments }, (_, i) => {
     const d = new Date(baseYear, baseMonth - 1 + i, 1)
@@ -262,7 +266,9 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
       referenceMonth: refMonth,
       installmentCurrent: i + 1,
       installmentTotal: parsedInstallments,
+      purchaseId,
       paymentMethod: paymentMethod ?? 'credito',
+      tags: data.tags ?? null,
       userId: userId ?? null,
     }
   })
@@ -274,6 +280,28 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
 
   // Retorna a primeira parcela como resposta principal
   return created[0]
+}
+
+/**
+ * Aplica `changes` às outras parcelas da mesma compra (mesmo purchaseId e
+ * mesmo usuário). Sem purchaseId (compra à vista) não faz nada — nunca
+ * "adivinha" parcelas por descrição ou importação, o que alterava outras compras.
+ */
+async function updateOtherInstallments(
+  existing: Pick<Transaction, 'id' | 'purchaseId' | 'userId'>,
+  changes: Record<string, unknown>,
+): Promise<void> {
+  if (!existing.purchaseId) return
+  await db
+    .update(transactions)
+    .set(changes)
+    .where(
+      and(
+        eq(transactions.purchaseId, existing.purchaseId),
+        sql`${transactions.id} != ${existing.id}`,
+        existing.userId ? eq(transactions.userId, existing.userId) : isNull(transactions.userId),
+      ),
+    )
 }
 
 /**
@@ -304,6 +332,12 @@ export async function updateTransaction(id: string, data: UpdateTransactionData,
       throw makeError(422, 'VALIDATION_ERROR', 'A data é obrigatória e deve estar no formato YYYY-MM-DD.')
     }
     updates.date = data.date
+    // Lançamentos manuais aparecem no mês da própria data: ao mudar a data,
+    // o mês de referência acompanha. Importados mantêm o mês da fatura.
+    const followsDate = existing.referenceMonth == null || existing.referenceMonth === existing.date.substring(0, 7)
+    if (existing.source === 'manual' && followsDate) {
+      updates.referenceMonth = data.date.substring(0, 7)
+    }
   }
 
   // Validar description (se fornecido)
@@ -318,27 +352,31 @@ export async function updateTransaction(id: string, data: UpdateTransactionData,
     updates.description = trimmedDesc
   }
 
+  // Tipo (despesa/receita). Transferências não mudam de tipo.
+  const kindChanged = data.kind !== undefined && existing.kind !== 'transfer' && data.kind !== existing.kind
+  const targetKind = kindChanged ? data.kind! : existing.kind
+  if (kindChanged) updates.kind = targetKind
+
+  // Aplica o sinal do valor conforme o tipo: receita e despesa são positivas,
+  // reembolso é negativo. Transferências mantêm o sinal de cada ponta.
+  const applySign = (value: number): number => {
+    if (targetKind === 'transfer') return value
+    if (targetKind === 'receita') return Math.abs(value)
+    if (data.operationType === 'reembolso') return -Math.abs(value)
+    if (data.operationType === 'despesa' || kindChanged) return Math.abs(value)
+    return value
+  }
+
   // Validar amount (se fornecido)
   if (data.amount !== undefined) {
-    let amount = data.amount
-    // Aplicar sinal baseado no tipo de operação (se fornecido junto com amount)
-    if (data.operationType === 'reembolso') {
-      amount = -Math.abs(amount)
-    } else if (data.operationType === 'despesa') {
-      amount = Math.abs(amount)
-    }
+    const amount = applySign(data.amount)
     if (amount == null || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 999999999) {
       throw makeError(422, 'VALIDATION_ERROR', 'O valor deve ser um inteiro diferente de zero (máx R$ 9.999.999,99).')
     }
     updates.amount = amount
-  } else if (data.operationType !== undefined && data.amount === undefined) {
-    // operationType mudou mas amount não foi enviado: recalcular o sinal do amount existente
-    const currentAmount = existing.amount
-    if (data.operationType === 'reembolso') {
-      updates.amount = -Math.abs(currentAmount)
-    } else if (data.operationType === 'despesa') {
-      updates.amount = Math.abs(currentAmount)
-    }
+  } else if (data.operationType !== undefined || kindChanged) {
+    // Tipo de operação mudou mas amount não foi enviado: recalcular o sinal do amount existente
+    updates.amount = applySign(existing.amount)
   }
 
   // Validar categoryId (se fornecido)
@@ -396,46 +434,28 @@ export async function updateTransaction(id: string, data: UpdateTransactionData,
       : eq(transactions.id, id))
     .returning()
 
-  // Propagar categoryId, dependentId, conta (accountId) e forma de pagamento
-  // para todas as parcelas da mesma compra. O vínculo com o cartão/conta e a
-  // forma de pagamento valem para a compra inteira, não apenas uma parcela.
-  if (existing.installmentTotal && existing.installmentTotal > 1) {
+  // Propagar categoria, dependente, conta e forma de pagamento para as demais
+  // parcelas DA MESMA COMPRA (mesmo purchaseId). Só propaga o que de fato
+  // mudou: o formulário de edição envia todos os campos, e reenviar o valor
+  // atual não deve sobrescrever ajustes feitos em outras parcelas.
+  if (existing.purchaseId) {
     const propagateUpdates: Record<string, unknown> = {}
-    if (data.categoryId !== undefined) propagateUpdates.categoryId = data.categoryId
-    if (data.dependentId !== undefined) propagateUpdates.dependentId = data.dependentId
-    if (data.accountId !== undefined) propagateUpdates.accountId = data.accountId
-    if (data.paymentMethod !== undefined) propagateUpdates.paymentMethod = data.paymentMethod
+    if (data.categoryId !== undefined && (data.categoryId || null) !== existing.categoryId) {
+      propagateUpdates.categoryId = data.categoryId || null
+    }
+    if (data.dependentId !== undefined && data.dependentId !== existing.dependentId) {
+      propagateUpdates.dependentId = data.dependentId
+    }
+    if (data.accountId !== undefined && data.accountId !== existing.accountId) {
+      propagateUpdates.accountId = data.accountId
+    }
+    if (data.paymentMethod !== undefined && data.paymentMethod !== existing.paymentMethod) {
+      propagateUpdates.paymentMethod = data.paymentMethod
+    }
 
     if (Object.keys(propagateUpdates).length > 0) {
       propagateUpdates.updatedAt = new Date()
-
-      if (existing.importId !== null) {
-        // Transações importadas: propagar por importId + installmentTotal
-        await db
-          .update(transactions)
-          .set(propagateUpdates)
-          .where(
-            and(
-              sql`${transactions.id} != ${id}`,
-              eq(transactions.importId, existing.importId),
-              eq(transactions.installmentTotal, existing.installmentTotal)
-            )
-          )
-      } else {
-        // Transações manuais: propagar por description + installmentTotal + userId
-        // NÃO usa amount pois cada parcela pode ter valor diferente (arredondamento)
-        await db
-          .update(transactions)
-          .set(propagateUpdates)
-          .where(
-            and(
-              sql`${transactions.id} != ${id}`,
-              eq(transactions.description, existing.description),
-              eq(transactions.installmentTotal, existing.installmentTotal),
-              userId ? eq(transactions.userId, userId) : sql`1=1`
-            )
-          )
-      }
+      await updateOtherInstallments(existing, propagateUpdates)
     }
   }
 
@@ -584,33 +604,8 @@ export async function associateDependent(
       .where(userId ? and(eq(transactions.id, id), eq(transactions.userId, userId)) : eq(transactions.id, id))
       .returning()
 
-    // Propagar para todas as parcelas da mesma compra
-    if (existing.installmentTotal && existing.installmentTotal > 1) {
-      if (existing.importId !== null) {
-        await db
-          .update(transactions)
-          .set({ dependentId: null, updatedAt: new Date() })
-          .where(
-            and(
-              sql`${transactions.id} != ${id}`,
-              eq(transactions.importId, existing.importId),
-              eq(transactions.installmentTotal, existing.installmentTotal)
-            )
-          )
-      } else {
-        await db
-          .update(transactions)
-          .set({ dependentId: null, updatedAt: new Date() })
-          .where(
-            and(
-              sql`${transactions.id} != ${id}`,
-              eq(transactions.description, existing.description),
-              eq(transactions.installmentTotal, existing.installmentTotal),
-              userId ? eq(transactions.userId, userId) : sql`1=1`
-            )
-          )
-      }
-    }
+    // Propagar para as demais parcelas da mesma compra
+    await updateOtherInstallments(existing, { dependentId: null, updatedAt: new Date() })
 
     return { transaction: updated }
   }
@@ -648,33 +643,8 @@ export async function associateDependent(
     .where(userId ? and(eq(transactions.id, id), eq(transactions.userId, userId)) : eq(transactions.id, id))
     .returning()
 
-  // Propagar para todas as parcelas da mesma compra
-  if (existing.installmentTotal && existing.installmentTotal > 1) {
-    if (existing.importId !== null) {
-      await db
-        .update(transactions)
-        .set({ dependentId, updatedAt: new Date() })
-        .where(
-          and(
-            sql`${transactions.id} != ${id}`,
-            eq(transactions.importId, existing.importId),
-            eq(transactions.installmentTotal, existing.installmentTotal)
-          )
-        )
-    } else {
-      await db
-        .update(transactions)
-        .set({ dependentId, updatedAt: new Date() })
-        .where(
-          and(
-            sql`${transactions.id} != ${id}`,
-            eq(transactions.description, existing.description),
-            eq(transactions.installmentTotal, existing.installmentTotal),
-            userId ? eq(transactions.userId, userId) : sql`1=1`
-          )
-        )
-    }
-  }
+  // Propagar para as demais parcelas da mesma compra
+  await updateOtherInstallments(existing, { dependentId, updatedAt: new Date() })
 
   return { transaction: updated }
 }
@@ -683,7 +653,6 @@ export async function associateDependent(
 // Transferências entre contas
 // ---------------------------------------------------------------------------
 
-import { randomUUID } from 'node:crypto'
 import { accounts as accountsTable } from '../db/schema.js'
 
 export interface CreateTransferData {

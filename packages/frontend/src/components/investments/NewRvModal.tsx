@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { parseQuantity } from '@/lib/utils'
 import { useCreateRvInvestment, useQuotePreview } from '@/hooks/useInvestments'
 import { useAccounts } from '@/hooks/useAccounts'
 import AccountSelect from '@/components/AccountSelect'
@@ -78,7 +79,7 @@ export default function NewRvModal({ open, onClose }: { open: boolean; onClose: 
     if (!t) { setError('Informe o ticker.'); return }
     if (!name.trim()) { setError('Informe o nome do ativo.'); return }
 
-    const qty = quantity ? Number(quantity) : undefined
+    const qty = quantity ? parseQuantity(quantity) : undefined
     const unitPrice = price ? brlToCents(price) : undefined
     if (quantity && (!qty || qty <= 0)) { setError('Quantidade inválida.'); return }
     if (price && !unitPrice) { setError('Preço inválido.'); return }
@@ -194,7 +195,7 @@ export default function NewRvModal({ open, onClose }: { open: boolean; onClose: 
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block text-[11px] text-gray-500">Quantidade</label>
-                <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="numeric" placeholder="0"
+                <input value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="decimal" placeholder="0"
                   className="w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400" />
               </div>
               <div>

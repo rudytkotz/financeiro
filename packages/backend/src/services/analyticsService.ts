@@ -7,6 +7,7 @@ import type {
   NetWorthPoint, YearlyReport, TransactionSearchResult,
 } from '@financeiro/shared'
 import { listAccounts, getInvestedByAccount } from './accountService.js'
+import { signedOutflowSql } from '../lib/money.js'
 
 // ---------------------------------------------------------------------------
 // Helpers de mês
@@ -189,11 +190,11 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
   const nonCard = accounts.filter((a) => a.type !== 'cartao' && !a.archived)
   const baseInitial = nonCard.reduce((s, a) => s + a.initialBalance, 0)
 
-  // Soma de movimentações por mês (despesa reduz, receita aumenta — amount com sinal)
+  // Soma de movimentações por mês (despesa reduz, receita aumenta — ver lib/money.ts)
   const movs = await db
     .select({
       month: transactions.referenceMonth,
-      total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
     })
     .from(transactions)
     .where(and(
@@ -243,7 +244,7 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
     // Saldo em contas acumulado até o fim de ym
     let acc = baseInitial
     for (const [mm, total] of movByMonth) {
-      if (mm && mm <= ym) acc -= total // amount positivo = despesa (reduz)
+      if (mm && mm <= ym) acc -= total // saída líquida (receitas já com sinal invertido)
     }
     const inv = investedForMonth(ym)
     points.push({

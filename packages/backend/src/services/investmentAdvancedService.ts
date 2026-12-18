@@ -3,7 +3,7 @@ import { db } from '../db/index.js'
 import { investments, investmentDividends, portfolioSnapshots, allocationTargets } from '../db/schema.js'
 import type { InvestmentDividend, PortfolioSnapshot, AllocationTarget } from '../db/schema.js'
 import { getRvPositions, getPortfolioSummary, type RvPosition } from './investmentService.js'
-import { getRfPositions } from './investmentService.js'
+import { getRfPositions, roundQty } from './investmentService.js'
 import { getDividendHistory } from './quoteService.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 
@@ -229,7 +229,7 @@ export async function getDividendForecast(userId: string): Promise<DividendForec
     if (recent.length === 0) continue
 
     const perShareLast12m = recent.reduce((s, e) => s + e.amount, 0) // reais por cota
-    const projectedAnnual = Math.round(perShareLast12m * 100) * pos.quantity // centavos
+    const projectedAnnual = Math.round(perShareLast12m * 100 * pos.quantity) // centavos
     const projectedMonthly = Math.round(projectedAnnual / 12)
     const projectedYieldOnCost = pos.investedTotal > 0
       ? Math.round((projectedAnnual / pos.investedTotal) * 10000) / 100
@@ -250,7 +250,7 @@ export async function getDividendForecast(userId: string): Promise<DividendForec
     for (const e of recent) {
       const monthIdx = parseInt(e.date.substring(5, 7), 10) - 1
       if (monthIdx >= 0 && monthIdx < 12) {
-        calendarCents[monthIdx] += Math.round(e.amount * 100) * pos.quantity
+        calendarCents[monthIdx] += Math.round(e.amount * 100 * pos.quantity)
       }
     }
   }
@@ -529,15 +529,15 @@ export async function getTaxReport(userId: string, year: number): Promise<TaxRep
 
     for (const tx of ordered) {
       if (tx.operation === 'compra') {
-        totalCost += tx.quantity * tx.unitPrice + tx.fees
-        qty += tx.quantity
+        totalCost += Math.round(tx.quantity * tx.unitPrice) + tx.fees
+        qty = roundQty(qty + tx.quantity)
       } else {
         // venda
         if (qty <= 0) continue
         const avgCost = totalCost / qty
         const soldQty = Math.min(tx.quantity, qty)
         const costOfSold = Math.round(avgCost * soldQty)
-        const saleValue = soldQty * tx.unitPrice - tx.fees
+        const saleValue = Math.round(soldQty * tx.unitPrice) - tx.fees
         const profit = saleValue - costOfSold
 
         // Só conta vendas do ano solicitado
@@ -545,13 +545,13 @@ export async function getTaxReport(userId: string, year: number): Promise<TaxRep
           const month = tx.date.substring(0, 7)
           const key = `${month}|${assetClass}`
           const acc = byMonthClass.get(key) ?? { salesTotal: 0, profit: 0 }
-          acc.salesTotal += soldQty * tx.unitPrice // valor bruto de venda
+          acc.salesTotal += Math.round(soldQty * tx.unitPrice) // valor bruto de venda
           acc.profit += profit
           byMonthClass.set(key, acc)
         }
 
         totalCost -= costOfSold
-        qty -= soldQty
+        qty = roundQty(qty - soldQty)
         if (qty <= 0) { qty = 0; totalCost = 0 }
       }
     }

@@ -43,7 +43,8 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
       .from(transactions)
       .where(sql`${transactions.referenceMonth} = ${month}
         AND ${transactions.userId} = ${userId}
-        AND ${transactions.kind} = 'despesa'`)
+        AND ${transactions.kind} = 'despesa'
+        AND ${transactions.deletedAt} IS NULL`)
       .groupBy(transactions.categoryId)
 
     const spentByCat = new Map(spentRows.map((s) => [s.categoryId, Number(s.total)]))

@@ -1,4 +1,4 @@
-import { eq, and, sql, gte } from 'drizzle-orm'
+import { eq, and, sql, gte, isNull } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { transactions, income, recurringTransactions, goals } from '../db/schema.js'
 
@@ -66,6 +66,7 @@ export async function getFinancialHealth(userId: string, monthsAhead = 6): Promi
     .where(
       and(
         eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
         gte(transactions.referenceMonth, historyStart),
         sql`${transactions.referenceMonth} < ${now}`, // meses fechados (exclui o atual)
       ),
@@ -100,7 +101,7 @@ export async function getFinancialHealth(userId: string, monthsAhead = 6): Promi
       incomeTx: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.kind} = 'receita' THEN ${transactions.amount} ELSE 0 END), 0)`,
     })
     .from(transactions)
-    .where(and(eq(transactions.userId, userId), eq(transactions.referenceMonth, now)))
+    .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt), eq(transactions.referenceMonth, now)))
 
   const currentFixed = fixedIncomeByMonth.get(now) ?? 0
   const [currentIncomeRow] = await db

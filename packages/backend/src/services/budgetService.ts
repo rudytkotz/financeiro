@@ -51,7 +51,8 @@ export async function getBudgets(month: string, userId: string): Promise<BudgetS
     .from(transactions)
     .where(sql`${transactions.referenceMonth} = ${month}
       AND ${transactions.userId} = ${userId}
-      AND ${transactions.kind} = 'despesa'`)
+      AND ${transactions.kind} = 'despesa'
+      AND ${transactions.deletedAt} IS NULL`)
     .groupBy(transactions.categoryId)
 
   const budgetByCat = new Map(budgetRows.map((b) => [b.categoryId, b]))

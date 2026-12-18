@@ -3,6 +3,7 @@ import {
   uuid,
   varchar,
   boolean,
+  doublePrecision,
   date,
   bigint,
   integer,
@@ -114,6 +115,9 @@ export const transactions = pgTable(
     attachmentName: varchar('attachment_name', { length: 255 }),
     // Vínculo com o modelo recorrente que gerou esta transação (nullable)
     recurringId: uuid('recurring_id'),
+    // Identificador da compra: todas as parcelas de uma mesma compra parcelada
+    // compartilham o mesmo purchaseId (null para compras à vista)
+    purchaseId: uuid('purchase_id'),
     userId: uuid('user_id').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -131,6 +135,8 @@ export const transactions = pgTable(
     importIdx: index('transactions_import_id_idx').on(table.importId),
     // Index on transfer_id to fetch both legs of a transfer
     transferIdx: index('transactions_transfer_id_idx').on(table.transferId),
+    // Index on purchase_id to fetch all installments of the same purchase
+    purchaseIdx: index('transactions_purchase_id_idx').on(table.purchaseId),
   })
 )
 
@@ -232,7 +238,8 @@ export const investmentTransactions = pgTable(
     investmentId: uuid('investment_id').notNull().references(() => investments.id, { onDelete: 'cascade' }),
     // 'compra' | 'venda'
     operation: varchar('operation', { length: 10 }).notNull(),
-    quantity: integer('quantity').notNull(),
+    // double precision: permite quantidades fracionadas (cripto, frações de ações)
+    quantity: doublePrecision('quantity').notNull(),
     // Preço unitário em centavos
     unitPrice: bigint('unit_price', { mode: 'number' }).notNull(),
     // Taxas/corretagem em centavos (opcional)

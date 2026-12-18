@@ -1,8 +1,9 @@
-import { eq, and, gte, lte, sql } from 'drizzle-orm'
+import { eq, and, gt, lte, ne, or, isNull, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { accounts, transactions } from '../db/schema.js'
 import type { Transaction } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
+import { signedOutflowSql } from '../lib/money.js'
 
 export type { ServiceError }
 
@@ -35,11 +36,18 @@ function addMonths(year: number, month1to12: number, delta: number): { year: num
 /**
  * Calcula a fatura de um cartão para o mês de vencimento informado.
  *
- * Ciclo: a fatura que vence em `month` fecha em `closingDay` do mês do
- * vencimento (ou do mês anterior, dependendo do cartão). Para simplificar e
- * cobrir o caso mais comum, consideramos que a fatura com vencimento em `month`
- * acumula as compras feitas entre o fechamento do mês anterior (exclusive) e o
- * fechamento do mês do vencimento (inclusive).
+ * Ciclo: a fatura que vence em `month` fecha no `closingDay` do mês do
+ * vencimento quando o fechamento vem antes do vencimento (ex: fecha dia 3,
+ * vence dia 10); se o dia de fechamento for maior ou igual ao de vencimento
+ * (ex: fecha dia 27, vence dia 5), o fechamento é no mês anterior.
+ *
+ * Composição:
+ *  - Lançamentos importados de fatura (source 'csv', inclusive as parcelas
+ *    futuras geradas na importação) entram pelo mês de referência, que já é o
+ *    mês da fatura — a data deles é a da compra original, não a do ciclo.
+ *  - Lançamentos manuais entram pela data, dentro do ciclo
+ *    (fechamento anterior, fechamento atual].
+ *  - Itens na lixeira não entram.
  */
 export async function getInvoice(accountId: string, month: string, userId: string): Promise<InvoiceSummary> {
   if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -59,14 +67,14 @@ export async function getInvoice(accountId: string, month: string, userId: strin
 
   const [year, mon] = month.split('-').map(Number)
 
-  // Fechamento desta fatura (no mês do vencimento) e da anterior (mês anterior)
-  const closingDate = clampDay(year, mon, closingDay)
-  const prev = addMonths(year, mon, -1)
+  // Fechamento desta fatura e da anterior
+  const closingRef = closingDay < dueDay ? { year, month: mon } : addMonths(year, mon, -1)
+  const closingDate = clampDay(closingRef.year, closingRef.month, closingDay)
+  const prev = addMonths(closingRef.year, closingRef.month, -1)
   const previousClosingDate = clampDay(prev.year, prev.month, closingDay)
   const dueDate = clampDay(year, mon, dueDay)
 
-  // Transações do cartão no intervalo (previousClosing, closing]
-  const txs = await db
+  const cycleTxs = await db
     .select()
     .from(transactions)
     .where(
@@ -74,14 +82,20 @@ export async function getInvoice(accountId: string, month: string, userId: strin
         eq(transactions.accountId, accountId),
         eq(transactions.userId, userId),
         eq(transactions.kind, 'despesa'),
-        gte(transactions.date, previousClosingDate),
-        lte(transactions.date, closingDate),
+        isNull(transactions.deletedAt),
+        or(
+          // Importados: pelo mês da fatura
+          and(eq(transactions.source, 'csv'), eq(transactions.referenceMonth, month)),
+          // Manuais: pela data, no intervalo (previousClosing, closing]
+          and(
+            ne(transactions.source, 'csv'),
+            gt(transactions.date, previousClosingDate),
+            lte(transactions.date, closingDate),
+          ),
+        ),
       ),
     )
     .orderBy(transactions.date)
-
-  // Exclui exatamente o dia do fechamento anterior (intervalo aberto no início)
-  const cycleTxs = txs.filter((t) => t.date > previousClosingDate)
 
   const total = cycleTxs.reduce((sum, t) => sum + t.amount, 0)
   const creditLimit = account.creditLimit ?? null
@@ -104,13 +118,14 @@ export async function getInvoice(accountId: string, month: string, userId: strin
 }
 
 /**
- * Soma do uso total de um cartão (todas as despesas vinculadas), para exibir
- * uso do limite independente do ciclo.
+ * Uso atual do limite de um cartão: compras menos pagamentos (transferências
+ * para o cartão), estornos e reembolsos. Ignora itens na lixeira; nunca
+ * negativo.
  */
 export async function getCardUsage(accountId: string, userId: string): Promise<number> {
   const [row] = await db
-    .select({ total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)` })
+    .select({ total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)` })
     .from(transactions)
-    .where(and(eq(transactions.accountId, accountId), eq(transactions.userId, userId), eq(transactions.kind, 'despesa')))
-  return Number(row.total)
+    .where(and(eq(transactions.accountId, accountId), eq(transactions.userId, userId), isNull(transactions.deletedAt)))
+  return Math.max(0, Number(row.total))
 }

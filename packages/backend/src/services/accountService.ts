@@ -5,6 +5,7 @@ import type { Account } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { getPortfolioSummary, getRvPositions } from './investmentService.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
+import { signedOutflowSql } from '../lib/money.js'
 
 export type { ServiceError }
 
@@ -157,9 +158,8 @@ function validate(data: CreateAccountData | UpdateAccountData, currentType?: str
 
 /**
  * Lista as contas do usuário com o saldo atual calculado.
- * Saldo = saldo inicial + reembolsos (amount < 0) - despesas (amount > 0),
- * já que despesas são positivas no modelo. Entradas (receitas) são negativas
- * no mesmo modelo de "amount", então somar -amount dá o efeito correto.
+ * Saldo = saldo inicial - SUM(signedOutflowSql): despesas reduzem, reembolsos,
+ * receitas e entradas de transferência aumentam (ver lib/money.ts).
  */
 /**
  * Calcula o valor investido (atual) agrupado por conta/corretora.
@@ -213,7 +213,7 @@ export async function listAccounts(userId: string): Promise<AccountWithBalance[]
   const sums = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
     })
     .from(transactions)
     .where(and(eq(transactions.userId, userId), sql`${transactions.deletedAt} IS NULL`))
@@ -225,7 +225,7 @@ export async function listAccounts(userId: string): Promise<AccountWithBalance[]
   const investedByAccount = await getInvestedByAccount(userId)
 
   return list.map((acc) => {
-    // amount positivo = despesa (reduz saldo); negativo = entrada (aumenta saldo)
+    // movimento positivo = saída líquida (reduz saldo); receitas já entram com sinal invertido
     const movimento = sumByAccount.get(acc.id) ?? 0
     const invested = investedByAccount.get(acc.id)?.value ?? 0
 
@@ -262,7 +262,7 @@ export async function getAccountsSummary(userId: string): Promise<AccountSummary
   const txAgg = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
       count: sql<string>`COUNT(*)`,
     })
     .from(transactions)
@@ -274,12 +274,13 @@ export async function getAccountsSummary(userId: string): Promise<AccountSummary
   const cardUsageAgg = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
     })
     .from(transactions)
-    .where(and(eq(transactions.userId, userId), eq(transactions.kind, 'despesa'), sql`${transactions.deletedAt} IS NULL`))
+    .where(and(eq(transactions.userId, userId), sql`${transactions.deletedAt} IS NULL`))
     .groupBy(transactions.accountId)
-  const cardUsageByAccount = new Map(cardUsageAgg.map((t) => [t.accountId, Number(t.total)]))
+  // Uso do limite = compras - pagamentos/estornos (nunca negativo)
+  const cardUsageByAccount = new Map(cardUsageAgg.map((t) => [t.accountId, Math.max(0, Number(t.total))]))
 
   // Investido por conta (RV a mercado + RF aplicado) — helper compartilhado
   const investedByAccount = await getInvestedByAccount(userId)
@@ -325,19 +326,19 @@ export async function getAccountsOverviewSummary(userId: string): Promise<Accoun
   const cardTxAgg = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
     })
     .from(transactions)
     .where(and(
       eq(transactions.userId, userId),
-      eq(transactions.kind, 'despesa'),
       sql`${transactions.deletedAt} IS NULL`,
     ))
     .groupBy(transactions.accountId)
 
+  // Uso do limite = compras - pagamentos/estornos (nunca negativo)
   for (const row of cardTxAgg) {
     if (!row.accountId) continue
-    cardUsageByAccount.set(row.accountId, Number(row.total))
+    cardUsageByAccount.set(row.accountId, Math.max(0, Number(row.total)))
   }
 
   const [{ linkedCount }, { orphanCount }] = await Promise.all([
