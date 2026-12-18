@@ -7,7 +7,7 @@ export interface Transaction {
   amount: number         // centavos (integer, negativo = reembolso)
   categoryId: string | null
   dependentId: string | null
-  source: 'csv' | 'manual'
+  source: 'csv' | 'manual' | 'telegram'
   importId: string | null
   portador: string | null
   paymentMethod: string  // 'credito' | 'pix' | 'debito' | 'dinheiro' | 'outros'
@@ -21,6 +21,11 @@ export interface Transaction {
   deletedAt: string | null         // soft delete (lixeira)
   kind: 'despesa' | 'receita' | 'transfer'
   recurringId: string | null
+  purchaseId?: string | null
+  paid: boolean                    // pago/recebido (false = a pagar / a receber)
+  paidAt: string | null            // data do pagamento
+  needsReview: boolean             // aparece em "Para revisar"
+  invoiceMonth: string | null      // pagamento de fatura: mês da fatura paga
   createdAt: string
   updatedAt: string
 }
@@ -158,7 +163,9 @@ export interface Account {
   dependentId: string | null     // dependente dono da conta
   archived: boolean
   createdAt: string
-  currentBalance: number       // centavos (calculado no backend)
+  currentBalance: number       // centavos: só o que já foi pago/recebido
+  projectedBalance: number     // centavos: atual ± o que está a pagar/receber até o fim do mês
+  pendingOutflow: number       // centavos: saída líquida pendente até o fim do mês
 }
 
 export interface CreateAccountPayload {
@@ -225,6 +232,9 @@ export interface InvoiceSummary {
   total: number              // centavos
   creditLimit: number | null
   limitUsagePct: number | null
+  paidAmount: number         // centavos já pagos desta fatura
+  remaining: number          // centavos que faltam
+  status: InvoiceStatus
   transactions: Transaction[]
 }
 
@@ -528,9 +538,11 @@ export interface CreateTransactionPayload {
   tags?: string | null
   attachmentUrl?: string | null
   attachmentName?: string | null
+  paid?: boolean                           // ausente: pago se a data já chegou ou se é cartão
 }
 
 export interface UpdateTransactionPayload extends Partial<CreateTransactionPayload> {
+  paidAt?: string | null
   paymentMethod?: string
   dependentId?: string | null
   tags?: string | null
@@ -700,4 +712,116 @@ export interface CompoundSimResult {
   totalReturn: number
   totalDividends: number
   monthlyDividendAtEnd: number
+}
+
+// ---------------------------------------------------------------------------
+// Contas a pagar / a receber
+// ---------------------------------------------------------------------------
+
+export type InvoiceStatus = 'aberta' | 'fechada' | 'parcial' | 'paga' | 'vencida' | 'vazia'
+
+export interface InvoiceDue {
+  accountId: string
+  accountName: string
+  referenceMonth: string
+  dueDate: string
+  remaining: number
+  status: InvoiceStatus
+}
+
+export interface BillsResult {
+  today: string
+  invoices: InvoiceDue[]
+  overdue: Transaction[]
+  upcoming: Transaction[]
+  totals: {
+    overduePay: number
+    overdueReceive: number
+    upcomingPay: number
+    upcomingReceive: number
+  }
+}
+
+export interface PayTransactionPayload {
+  paidAt?: string
+  amount?: number
+  accountId?: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Caixa "Para revisar"
+// ---------------------------------------------------------------------------
+
+export interface ReviewResult {
+  transactions: Transaction[]
+  count: number
+}
+
+export interface ReviewBatchPayload {
+  ids: string[]
+  categoryId?: string | null
+  dependentId?: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Regras de categorização
+// ---------------------------------------------------------------------------
+
+export interface CategorizationRule {
+  id: string
+  matchText: string
+  categoryId: string | null
+  dependentId: string | null
+  accountId: string | null
+  createdAt: string
+}
+
+export interface RulePayload {
+  matchText: string
+  categoryId?: string | null
+  dependentId?: string | null
+  accountId?: string | null
+}
+
+export interface RuleMatch {
+  ruleId: string
+  categoryId: string | null
+  dependentId: string | null
+  accountId: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Faturas do cartão
+// ---------------------------------------------------------------------------
+
+export interface InvoiceListItem {
+  accountId: string
+  accountName: string
+  referenceMonth: string
+  closingDate: string
+  dueDate: string
+  previousClosingDate: string
+  total: number
+  creditLimit: number | null
+  limitUsagePct: number | null
+  paidAmount: number
+  remaining: number
+  status: InvoiceStatus
+  transactionCount: number
+}
+
+export interface InvoicesOverview {
+  accountId: string
+  openMonth: string
+  creditLimit: number | null
+  usage: number
+  available: number | null
+  invoices: InvoiceListItem[]
+}
+
+export interface PayInvoicePayload {
+  month: string
+  fromAccountId: string
+  amount?: number
+  date?: string
 }

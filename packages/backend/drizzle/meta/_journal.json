@@ -183,6 +183,13 @@
       "when": 1726500000000,
       "tag": "0025_purchase_id_and_fractional_qty",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1726600000000,
+      "tag": "0026_bills_rules_review",
+      "breakpoints": true
     }
   ]
 }

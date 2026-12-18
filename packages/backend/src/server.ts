@@ -18,6 +18,7 @@ import adminRoutes from './routes/adminRoutes.js'
 import accountRoutes from './routes/accountRoutes.js'
 import budgetRoutes from './routes/budgetRoutes.js'
 import recurringRoutes from './routes/recurringRoutes.js'
+import ruleRoutes from './routes/ruleRoutes.js'
 import goalRoutes from './routes/goalRoutes.js'
 import alertRoutes from './routes/alertRoutes.js'
 import exportRoutes from './routes/exportRoutes.js'
@@ -134,6 +135,7 @@ await app.register(adminRoutes)
 await app.register(accountRoutes)
 await app.register(budgetRoutes)
 await app.register(recurringRoutes)
+await app.register(ruleRoutes)
 await app.register(goalRoutes)
 await app.register(alertRoutes)
 await app.register(exportRoutes)
@@ -180,6 +182,7 @@ if (fs.existsSync(frontendDist)) {
 async function shutdown(signal: string) {
   app.log.info(`Recebido ${signal}, encerrando...`)
   try {
+    stopScheduler()
     await app.close()
     await dbPool.end()
   } finally {
@@ -193,6 +196,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'))
 // Start
 // ---------------------------------------------------------------------------
 import { startTelegramBot } from './services/telegramBot.js'
+import { startScheduler, stopScheduler } from './lib/scheduler.js'
 
 // Erros assíncronos não tratados (ex: handlers do bot do Telegram que falham
 // ao acessar o banco) não devem derrubar o servidor inteiro: apenas registra.
@@ -203,6 +207,7 @@ process.on('unhandledRejection', (reason) => {
 try {
   await app.listen({ port: env.PORT, host: env.HOST })
   app.log.info(`Backend rodando em http://${env.HOST}:${env.PORT}`)
+  startScheduler((msg) => app.log.info(msg))
   try {
     startTelegramBot()
   } catch (botErr) {

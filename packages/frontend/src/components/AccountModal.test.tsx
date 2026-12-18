@@ -71,7 +71,7 @@ describe('AccountModal', () => {
         onSubmit={onSubmit}
         saving={false}
         accounts={[
-          { id: 'acc-1', name: 'Conta principal', type: 'corrente', initialBalance: 0, currentBalance: 0, archived: false, color: null, createdAt: '2024-01-01T00:00:00.000Z', parentAccountId: null, dependentId: null, closingDay: null, dueDay: null, creditLimit: null },
+          { id: 'acc-1', name: 'Conta principal', type: 'corrente', initialBalance: 0, currentBalance: 0, projectedBalance: 0, pendingOutflow: 0, archived: false, color: null, createdAt: '2024-01-01T00:00:00.000Z', parentAccountId: null, dependentId: null, closingDay: null, dueDay: null, creditLimit: null },
         ]}
         dependents={[]}
       />,

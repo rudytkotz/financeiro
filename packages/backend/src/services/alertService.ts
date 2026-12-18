@@ -1,8 +1,9 @@
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, isNull, lte, asc } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO, todayISO } from '../lib/dates.js'
-import { budgets, categories, transactions, recurringTransactions } from '../db/schema.js'
+import { budgets, categories, transactions } from '../db/schema.js'
 import { listGoals } from './goalService.js'
+import { listUnpaidInvoices } from './invoiceService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
 
 export interface Alert {
@@ -13,16 +14,9 @@ export interface Alert {
 
 const currentMonth = currentMonthISO
 
-function nextMonth(ym: string): string {
-  const [y, m] = ym.split('-').map(Number)
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
-}
-
-/** YYYY-MM-DD do dia `day` no mês `ym`, limitado ao último dia do mês. */
-function clampedDate(ym: string, day: number): string {
-  const [y, m] = ym.split('-').map(Number)
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
-  return `${ym}-${String(Math.min(day, last)).padStart(2, '0')}`
+/** 2026-12-05 → 05/12 */
+function formatDay(dateISO: string): string {
+  return `${dateISO.slice(8, 10)}/${dateISO.slice(5, 7)}`
 }
 
 function formatCurrency(cents: number): string {
@@ -32,7 +26,7 @@ function formatCurrency(cents: number): string {
 /**
  * Calcula os alertas relevantes de um usuário no momento:
  *  - Orçamentos estourados ou próximos do limite (>= 90%)
- *  - Contas recorrentes (despesas) a vencer nos próximos 5 dias
+ *  - Contas a pagar vencidas ou a vencer nos próximos 5 dias
  *  - Metas atingidas
  */
 export async function getAlerts(userId: string): Promise<Alert[]> {
@@ -81,34 +75,55 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
     }
   }
 
-  // --- Contas recorrentes a vencer (próximos 5 dias) ---
-  // Considera o próximo vencimento, inclusive na virada do mês (ex: hoje 29,
-  // conta dia 2) e dias que não existem no mês (dia 31 em mês de 30 dias).
+  // --- Contas a pagar: vencidas e a vencer nos próximos 5 dias ---
+  // (as recorrentes viram lançamentos "a pagar" automaticamente)
   const today = todayISO()
   const todayUtc = Date.parse(`${today}T00:00:00Z`)
-  const recurring = await db
-    .select()
-    .from(recurringTransactions)
-    .where(and(eq(recurringTransactions.userId, userId), eq(recurringTransactions.active, true), eq(recurringTransactions.kind, 'despesa')))
+  const limit = new Date(todayUtc + 5 * 86_400_000).toISOString().slice(0, 10)
+  const bills = await db
+    .select({ description: transactions.description, amount: transactions.amount, date: transactions.date })
+    .from(transactions)
+    .where(and(
+      eq(transactions.userId, userId),
+      eq(transactions.kind, 'despesa'),
+      eq(transactions.paid, false),
+      isNull(transactions.deletedAt),
+      lte(transactions.date, limit),
+    ))
+    .orderBy(asc(transactions.date))
 
-  for (const r of recurring) {
-    for (const ym of [month, nextMonth(month)]) {
-      // Vigência cobre o mês?
-      if (r.startMonth > ym) continue
-      if (r.endMonth && r.endMonth < ym) continue
-      const dueDate = clampedDate(ym, r.dayOfMonth)
-      const daysUntil = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - todayUtc) / 86_400_000)
-      if (daysUntil < 0) continue
-      if (daysUntil <= 5) {
-        const when = daysUntil === 0 ? 'hoje' : daysUntil === 1 ? 'amanhã' : `em ${daysUntil} dias`
-        alerts.push({
-          kind: 'bill',
-          severity: daysUntil <= 1 ? 'warning' : 'info',
-          message: `Conta "${r.description}" (${formatCurrency(r.amount)}) vence ${when} (dia ${Number(dueDate.slice(8))}).`,
-        })
-      }
-      break // só o próximo vencimento
-    }
+  const overdue = bills.filter((b) => b.date < today)
+  if (overdue.length > 0) {
+    const total = overdue.reduce((s, b) => s + b.amount, 0)
+    const names = overdue.slice(0, 3).map((b) => `"${b.description}"`).join(', ')
+    const more = overdue.length > 3 ? ` e mais ${overdue.length - 3}` : ''
+    alerts.push({
+      kind: 'bill',
+      severity: 'danger',
+      message: overdue.length === 1
+        ? `Conta ${names} (${formatCurrency(total)}) está vencida desde ${formatDay(overdue[0].date)}.`
+        : `${overdue.length} contas vencidas (${formatCurrency(total)}): ${names}${more}.`,
+    })
+  }
+  for (const b of bills.filter((x) => x.date >= today)) {
+    const daysUntil = Math.round((Date.parse(`${b.date}T00:00:00Z`) - todayUtc) / 86_400_000)
+    const when = daysUntil === 0 ? 'hoje' : daysUntil === 1 ? 'amanhã' : `em ${daysUntil} dias`
+    alerts.push({
+      kind: 'bill',
+      severity: daysUntil <= 1 ? 'warning' : 'info',
+      message: `Conta "${b.description}" (${formatCurrency(b.amount)}) vence ${when} (${formatDay(b.date)}).`,
+    })
+  }
+
+  // --- Faturas de cartão fechadas e não pagas (vencidas ou a vencer em 5 dias) ---
+  for (const inv of await listUnpaidInvoices(userId, limit)) {
+    const daysUntil = Math.round((Date.parse(`${inv.dueDate}T00:00:00Z`) - todayUtc) / 86_400_000)
+    const when = daysUntil < 0 ? `venceu em ${formatDay(inv.dueDate)}` : daysUntil === 0 ? 'vence hoje' : daysUntil === 1 ? 'vence amanhã' : `vence em ${daysUntil} dias`
+    alerts.push({
+      kind: 'bill',
+      severity: daysUntil < 0 ? 'danger' : daysUntil <= 1 ? 'warning' : 'info',
+      message: `Fatura do ${inv.accountName} (${formatCurrency(inv.remaining)}) ${when}.`,
+    })
   }
 
   // --- Metas atingidas (inclusive as ligadas ao saldo de uma conta) ---

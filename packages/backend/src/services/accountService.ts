@@ -5,12 +5,22 @@ import type { Account } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { getPortfolioSummary, getRvPositions, getRfPositions } from './investmentService.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
-import { signedOutflowSql } from '../lib/money.js'
+import { signedOutflowSql, paidOutflowSql, pendingOutflowSql } from '../lib/money.js'
+import { currentMonthISO } from '../lib/dates.js'
 
 export type { ServiceError }
 
 export interface AccountWithBalance extends Account {
-  currentBalance: number // centavos (saldo inicial - despesas + reembolsos)
+  currentBalance: number   // centavos: só o que já foi pago/recebido
+  projectedBalance: number // centavos: saldo atual ± o que está a pagar/receber até o fim do mês
+  pendingOutflow: number   // centavos: saída líquida pendente até o fim do mês (negativo = entra mais do que sai)
+}
+
+/** Último dia do mês atual (YYYY-MM-DD) no fuso do app. */
+function endOfCurrentMonthISO(): string {
+  const [y, m] = currentMonthISO().split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return `${currentMonthISO()}-${String(last).padStart(2, '0')}`
 }
 
 /** Resumo agregado de uma conta: saldo, investimentos vinculados e atividade. */
@@ -204,17 +214,19 @@ export async function listAccounts(userId: string): Promise<AccountWithBalance[]
 
   if (list.length === 0) return []
 
-  // Soma de amount por conta (uma query)
+  // Soma de amount por conta (uma query): pago e pendente até o fim do mês
   const sums = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
+      total: sql<string>`COALESCE(SUM(${paidOutflowSql}), 0)`,
+      pending: sql<string>`COALESCE(SUM(${pendingOutflowSql(endOfCurrentMonthISO())}), 0)`,
     })
     .from(transactions)
     .where(and(eq(transactions.userId, userId), sql`${transactions.deletedAt} IS NULL`))
     .groupBy(transactions.accountId)
 
   const sumByAccount = new Map(sums.map((s) => [s.accountId, Number(s.total)]))
+  const pendingByAccount = new Map(sums.map((s) => [s.accountId, Number(s.pending)]))
 
   // Investido por conta — para contas tipo "investimento", o saldo reflete os ativos
   const investedByAccount = await getInvestedByAccount(userId)
@@ -223,14 +235,17 @@ export async function listAccounts(userId: string): Promise<AccountWithBalance[]
     // movimento positivo = saída líquida (reduz saldo); receitas já entram com sinal invertido
     const movimento = sumByAccount.get(acc.id) ?? 0
     const invested = investedByAccount.get(acc.id)?.value ?? 0
+    const pendingOutflow = pendingByAccount.get(acc.id) ?? 0
 
     // Conta tipo investimento: saldo = investido vinculado + saldo inicial (caixa
     // da corretora não aplicado) - movimentações. Se há ativos vinculados, o
     // valor de mercado domina; senão cai no saldo manual usual.
     if (acc.type === 'investimento' && invested > 0) {
-      return { ...acc, currentBalance: acc.initialBalance - movimento + invested }
+      const currentBalance = acc.initialBalance - movimento + invested
+      return { ...acc, currentBalance, projectedBalance: currentBalance - pendingOutflow, pendingOutflow }
     }
-    return { ...acc, currentBalance: acc.initialBalance - movimento }
+    const currentBalance = acc.initialBalance - movimento
+    return { ...acc, currentBalance, projectedBalance: currentBalance - pendingOutflow, pendingOutflow }
   })
 }
 
@@ -257,7 +272,7 @@ export async function getAccountsSummary(userId: string): Promise<AccountSummary
   const txAgg = await db
     .select({
       accountId: transactions.accountId,
-      total: sql<string>`COALESCE(SUM(${signedOutflowSql}), 0)`,
+      total: sql<string>`COALESCE(SUM(${paidOutflowSql}), 0)`,
       count: sql<string>`COUNT(*)`,
     })
     .from(transactions)

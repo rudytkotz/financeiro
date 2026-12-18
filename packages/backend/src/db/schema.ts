@@ -94,7 +94,7 @@ export const transactions = pgTable(
     amount: bigint('amount', { mode: 'number' }).notNull(),
     categoryId: uuid('category_id').references(() => categories.id), // nullable — preenchido pelo usuário
     dependentId: uuid('dependent_id').references(() => dependents.id), // nullable
-    source: varchar('source', { length: 10 }).notNull(), // 'csv' | 'manual'
+    source: varchar('source', { length: 10 }).notNull(), // 'csv' | 'manual' | 'telegram'
     // 'despesa' (saída) | 'receita' (entrada). Default despesa para compatibilidade.
     kind: varchar('kind', { length: 10 }).notNull().default('despesa'),
     importId: uuid('import_id').references(() => imports.id), // nullable
@@ -118,6 +118,13 @@ export const transactions = pgTable(
     // Identificador da compra: todas as parcelas de uma mesma compra parcelada
     // compartilham o mesmo purchaseId (null para compras à vista)
     purchaseId: uuid('purchase_id'),
+    // Status: pago (true) ou a pagar / a receber (false). paidAt = data do pagamento.
+    paid: boolean('paid').notNull().default(true),
+    paidAt: date('paid_at'),
+    // Pede revisão (lançado pelo Telegram, importado) até o usuário confirmar
+    needsReview: boolean('needs_review').notNull().default(false),
+    // Pagamento de fatura (transferência para o cartão): mês da fatura paga
+    invoiceMonth: varchar('invoice_month', { length: 7 }),
     userId: uuid('user_id').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -410,6 +417,26 @@ export const goalContributions = pgTable(
 // ---------------------------------------------------------------------------
 // telegram_links (vinculo chat_id → user)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// categorization_rules — "se a descrição contém X, então categoria/dependente/conta"
+// ---------------------------------------------------------------------------
+
+export const categorizationRules = pgTable(
+  'categorization_rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    matchText: varchar('match_text', { length: 100 }).notNull(),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'cascade' }),
+    dependentId: uuid('dependent_id').references(() => dependents.id, { onDelete: 'set null' }),
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userIdx: index('categorization_rules_user_idx').on(table.userId),
+  })
+)
+
 export const telegramLinks = pgTable('telegram_links', {
   id: uuid('id').primaryKey().defaultRandom(),
   chatId: varchar('chat_id', { length: 50 }).notNull().unique(),
@@ -467,3 +494,6 @@ export type NewGoal = typeof goals.$inferInsert
 
 export type GoalContribution = typeof goalContributions.$inferSelect
 export type NewGoalContribution = typeof goalContributions.$inferInsert
+
+export type CategorizationRule = typeof categorizationRules.$inferSelect
+export type NewCategorizationRule = typeof categorizationRules.$inferInsert

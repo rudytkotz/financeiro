@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  useAccounts, useCreateAccount, useUpdateAccount, useDeleteAccount, useInvoice, useAccountsSummary, useAccountsOverview,
+  useAccounts, useCreateAccount, useUpdateAccount, useDeleteAccount, useAccountsSummary, useAccountsOverview,
 } from '@/hooks/useAccounts'
+import { useInvoices } from '@/hooks/useBills'
+import { PayInvoiceModal } from '@/components/PayModals'
 import { useDependents } from '@/hooks/useDependents'
 import { useInvestments, usePortfolioSummary, useUpdateRvInvestment } from '@/hooks/useInvestments'
 import type { AccountSummary, Investment } from '@financeiro/shared'
-import type { Account, CreateAccountPayload } from '@financeiro/shared'
+import type { Account, CreateAccountPayload, InvoiceStatus } from '@financeiro/shared'
 import AccountModal, { ACCOUNT_TYPES } from '@/components/AccountModal'
 import AccountSelect from '@/components/AccountSelect'
 import TransferModal from '@/components/TransferModal'
@@ -25,16 +27,6 @@ function formatCurrency(cents: number): string {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
-function getCurrentMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-function offsetMonth(ym: string, offset: number): string {
-  const [y, m] = ym.split('-').map(Number)
-  const d = new Date(y, m - 1 + offset, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
 
 function monthLabel(ym: string): string {
   const [y, m] = ym.split('-')
@@ -475,6 +467,11 @@ function AccountCard({ account, archivedView, linkedCards, parentAccount, ownerN
       <p className={`mt-3 text-xl font-bold ${account.currentBalance >= 0 ? 'text-gray-900' : 'text-red-600'}`}>
         {formatCurrency(account.currentBalance)}
       </p>
+      {account.type !== 'cartao' && account.projectedBalance !== undefined && account.projectedBalance !== account.currentBalance && (
+        <p className="text-[11px] text-gray-400" title="Saldo atual somando o que está a pagar e a receber até o fim do mês">
+          Fim do mês: <span className={cn('font-semibold', account.projectedBalance >= 0 ? 'text-gray-600' : 'text-red-600')}>{formatCurrency(account.projectedBalance)}</span>
+        </p>
+      )}
 
       {/* Investimentos vinculados a esta conta */}
       {summary && (summary.investedCurrent > 0 || summary.investmentCount > 0) && (
@@ -529,56 +526,118 @@ function AccountCard({ account, archivedView, linkedCards, parentAccount, ownerN
 }
 
 // ===========================================================================
-// FATURA DO CARTÃO (com navegação de meses)
+// FATURA DO CARTÃO (linha do tempo, status e pagamento)
 // ===========================================================================
+const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
+  aberta: { label: 'Aberta', cls: 'bg-blue-50 text-blue-600' },
+  fechada: { label: 'Fechada', cls: 'bg-amber-50 text-amber-700' },
+  parcial: { label: 'Paga em parte', cls: 'bg-amber-50 text-amber-700' },
+  paga: { label: 'Paga', cls: 'bg-emerald-50 text-emerald-700' },
+  vencida: { label: 'Vencida', cls: 'bg-red-50 text-red-600' },
+  vazia: { label: 'Sem gastos', cls: 'bg-gray-100 text-gray-500' },
+}
+
 function InvoicePanel({ account }: { account: Account }) {
-  const [month, setMonth] = useState(getCurrentMonth())
-  const { data: invoice, isLoading } = useInvoice(account.id, month)
+  const { data: overview, isLoading } = useInvoices(account.id, 6)
+  const { data: accounts } = useAccounts()
+  const [index, setIndex] = useState<number | null>(null)
+  const [paying, setPaying] = useState(false)
+
+  const list = useMemo(() => overview?.invoices ?? [], [overview])
+  // Padrão: a fatura fechada que ainda falta pagar; senão, a aberta
+  const defaultIndex = useMemo(() => {
+    if (list.length === 0) return 0
+    const due = list.findIndex((i) => ['fechada', 'parcial', 'vencida'].includes(i.status))
+    if (due >= 0) return due
+    const open = list.findIndex((i) => i.referenceMonth === overview?.openMonth)
+    return open >= 0 ? open : 0
+  }, [list, overview?.openMonth])
+  const current = list[index ?? defaultIndex]
+  const maxTotal = Math.max(1, ...list.map((i) => i.total))
+  const ddmm = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
 
   return (
     <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50/60 p-3">
-      {/* Navegação de mês */}
       <div className="mb-2 flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-500">
           <Receipt className="h-3.5 w-3.5" /> Fatura
         </span>
-        <div className="flex items-center gap-1">
-          <button onClick={() => setMonth(offsetMonth(month, -1))} className="rounded p-1 text-gray-400 hover:bg-gray-200/60" title="Mês anterior"><ChevronLeft className="h-3.5 w-3.5" /></button>
-          <span className="min-w-[70px] text-center text-[11px] font-medium text-gray-600">{monthLabel(month).split(' ')[0].slice(0, 3)}/{month.slice(2, 4)}</span>
-          <button onClick={() => setMonth(offsetMonth(month, 1))} className="rounded p-1 text-gray-400 hover:bg-gray-200/60" title="Próximo mês"><ChevronRight className="h-3.5 w-3.5" /></button>
-        </div>
+        {current && (
+          <div className="flex items-center gap-1">
+            <button onClick={() => setIndex(Math.max(0, (index ?? defaultIndex) - 1))} disabled={(index ?? defaultIndex) === 0}
+              className="rounded p-1 text-gray-400 hover:bg-gray-200/60 disabled:opacity-30" title="Fatura anterior"><ChevronLeft className="h-3.5 w-3.5" /></button>
+            <span className="min-w-[70px] text-center text-[11px] font-medium text-gray-600">{monthLabel(current.referenceMonth).split(' ')[0].slice(0, 3)}/{current.referenceMonth.slice(2, 4)}</span>
+            <button onClick={() => setIndex(Math.min(list.length - 1, (index ?? defaultIndex) + 1))} disabled={(index ?? defaultIndex) >= list.length - 1}
+              className="rounded p-1 text-gray-400 hover:bg-gray-200/60 disabled:opacity-30" title="Próxima fatura"><ChevronRight className="h-3.5 w-3.5" /></button>
+          </div>
+        )}
       </div>
 
       {isLoading ? (
         <p className="py-2 text-center text-xs text-gray-400">Carregando...</p>
-      ) : invoice ? (
+      ) : current ? (
         <div className="space-y-1.5 text-xs">
           <div className="flex items-baseline justify-between">
-            <span className="text-gray-500">Total</span>
-            <span className="text-base font-bold text-gray-900">{formatCurrency(invoice.total)}</span>
+            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', INVOICE_STATUS[current.status].cls)}>{INVOICE_STATUS[current.status].label}</span>
+            <span className="text-base font-bold text-gray-900">{formatCurrency(current.total)}</span>
           </div>
           <div className="flex justify-between text-[11px]">
-            <span className="text-gray-400">Fecha {invoice.closingDate.split('-').reverse().slice(0, 2).join('/')}</span>
-            <span className="text-gray-400">Vence {invoice.dueDate.split('-').reverse().slice(0, 2).join('/')}</span>
+            <span className="text-gray-400">Fecha {ddmm(current.closingDate)}</span>
+            <span className="text-gray-400">Vence {ddmm(current.dueDate)}</span>
           </div>
-          {invoice.limitUsagePct === null ? (
-            <p className="pt-1 text-[10px] text-amber-600">Sem limite definido.</p>
-          ) : (
-            <div className="pt-1">
-              <div className="mb-1 flex justify-between text-[11px]">
-                <span className="text-gray-500">Limite usado</span>
-                <span className="font-semibold text-gray-700">{invoice.limitUsagePct.toFixed(0)}%</span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-gray-200">
-                <div className={`h-full rounded-full ${invoice.limitUsagePct >= 90 ? 'bg-red-500' : invoice.limitUsagePct >= 70 ? 'bg-amber-400' : 'bg-primary'}`}
-                  style={{ width: `${Math.min(invoice.limitUsagePct, 100)}%` }} />
-              </div>
+          {current.paidAmount > 0 && (
+            <div className="flex justify-between text-[11px]">
+              <span className="text-emerald-600">Pago {formatCurrency(current.paidAmount)}</span>
+              {current.remaining > 0 && <span className="font-semibold text-gray-700">Falta {formatCurrency(current.remaining)}</span>}
             </div>
           )}
-          <p className="pt-0.5 text-[10px] text-gray-400">{invoice.transactions.length} lançamento(s) no ciclo</p>
+          {current.remaining > 0 && current.status !== 'aberta' && (
+            <button onClick={() => setPaying(true)}
+              className="mt-1 w-full rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90">
+              Pagar fatura
+            </button>
+          )}
+
+          {/* Próximas faturas: o peso das parcelas já lançadas */}
+          <div className="pt-2">
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Próximas faturas</p>
+            <div className="flex h-12 items-end gap-1">
+              {list.map((inv, i) => (
+                <button key={inv.referenceMonth} onClick={() => setIndex(i)}
+                  title={`${inv.referenceMonth.slice(5)}/${inv.referenceMonth.slice(0, 4)}: ${formatCurrency(inv.total)}`}
+                  className="flex flex-1 flex-col items-center gap-0.5">
+                  <div className={cn('w-full rounded-t', i === (index ?? defaultIndex) ? 'bg-primary' : 'bg-gray-300')}
+                    style={{ height: `${Math.max(2, (inv.total / maxTotal) * 36)}px` }} />
+                  <span className="text-[9px] text-gray-400">{inv.referenceMonth.slice(5)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {overview && overview.creditLimit != null && overview.creditLimit > 0 ? (
+            <div className="pt-1">
+              <div className="mb-1 flex justify-between text-[11px]">
+                <span className="text-gray-500">Limite disponível</span>
+                <span className={cn('font-semibold', (overview.available ?? 0) < 0 ? 'text-red-600' : 'text-gray-700')}>{formatCurrency(overview.available ?? 0)}</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-gray-200">
+                <div className={cn('h-full rounded-full', overview.usage / overview.creditLimit >= 0.9 ? 'bg-red-500' : overview.usage / overview.creditLimit >= 0.7 ? 'bg-amber-400' : 'bg-primary')}
+                  style={{ width: `${Math.min((overview.usage / overview.creditLimit) * 100, 100)}%` }} />
+              </div>
+              <p className="mt-0.5 text-[10px] text-gray-400">Usado {formatCurrency(overview.usage)} de {formatCurrency(overview.creditLimit)} (inclui parcelas futuras)</p>
+            </div>
+          ) : (
+            <p className="pt-1 text-[10px] text-amber-600">Sem limite definido.</p>
+          )}
+          <p className="pt-0.5 text-[10px] text-gray-400">{current.transactionCount} lançamento(s) no ciclo</p>
         </div>
       ) : (
         <p className="py-2 text-center text-xs text-gray-400">Sem dados da fatura.</p>
+      )}
+
+      {paying && current && (
+        <PayInvoiceModal cardId={account.id} cardName={account.name} month={current.referenceMonth} remaining={current.remaining}
+          accounts={accounts ?? []} onClose={() => setPaying(false)} />
       )}
     </div>
   )

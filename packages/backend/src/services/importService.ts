@@ -3,6 +3,7 @@ import { db } from '../db/index.js'
 import { imports, transactions, dependents } from '../db/schema.js'
 import type { Import } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
+import { loadRuleMatcher } from './ruleService.js'
 
 export type { ServiceError }
 
@@ -367,7 +368,7 @@ export async function insertStandaloneTransactions(transactionList: ImportTransa
       date: t.date,
       description: t.description,
       amount: t.amount,
-      categoryId: null, // categoria definida pelo usuario
+      categoryId: t.categoryId ?? null, // mesma categoria da parcela importada
       dependentId: t.dependentId ?? null,
       accountId: t.accountId ?? null,
       portador: t.portador ?? null,
@@ -490,6 +491,9 @@ export async function suggestCategories(descriptions: string[], userId: string):
   const unique = [...new Set(descriptions.map((d) => d.trim().toLowerCase()).filter(Boolean))]
   if (unique.length === 0) return {}
 
+  // Regras do usuário têm prioridade sobre o histórico
+  const matcher = await loadRuleMatcher(userId)
+
   // Busca, por descrição (lower), a categoria mais frequente já usada pelo usuário
   const rows = await db
     .select({
@@ -519,5 +523,9 @@ export async function suggestCategories(descriptions: string[], userId: string):
 
   const result: Record<string, string> = {}
   for (const [desc, v] of best) result[desc] = v.categoryId
+  for (const desc of unique) {
+    const rule = matcher(desc)
+    if (rule?.categoryId) result[desc] = rule.categoryId
+  }
   return result
 }

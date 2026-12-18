@@ -29,6 +29,10 @@ const sampleTransaction: Transaction = {
   deletedAt: null,
   kind: 'despesa',
   recurringId: null,
+  paid: true,
+  paidAt: '2024-03-15',
+  needsReview: false,
+  invoiceMonth: null,
   createdAt: '2024-03-15T10:00:00Z',
   updatedAt: '2024-03-15T10:00:00Z',
 }

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
 import type { Transaction, Category, Dependent, Account } from '@financeiro/shared'
-import { ArrowDownCircle, ArrowUpCircle, CreditCard, Smartphone, Wallet, Banknote, TrendingUp, TrendingDown, Paperclip, X as XIcon, Tag } from 'lucide-react'
+import { ArrowDownCircle, ArrowUpCircle, CreditCard, Smartphone, Wallet, Banknote, TrendingUp, TrendingDown, Paperclip, X as XIcon, Tag, Sparkles } from 'lucide-react'
+import { fetchRuleMatch } from '@/hooks/useBills'
+
+function todayLocalISO(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 type OperationType = 'despesa' | 'reembolso'
 type TxKind = 'despesa' | 'receita'
@@ -30,6 +36,7 @@ export interface TransactionModalProps {
     tags: string | null
     attachmentUrl: string | null
     attachmentName: string | null
+    paid?: boolean
   }) => Promise<void>
   categories: Category[]
   dependents?: Dependent[]
@@ -91,6 +98,10 @@ export default function TransactionModal({
   const [tags, setTags] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [attachmentName, setAttachmentName] = useState<string | null>(null)
+  // Status: pago/recebido. Enquanto o usuário não mexer, segue a data e a conta.
+  const [paid, setPaid] = useState(true)
+  const [paidTouched, setPaidTouched] = useState(false)
+  const [ruleHint, setRuleHint] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState('')
@@ -123,6 +134,8 @@ export default function TransactionModal({
         setTags(transaction.tags ?? '')
         setAttachmentUrl(transaction.attachmentUrl ?? null)
         setAttachmentName(transaction.attachmentName ?? null)
+        setPaid(transaction.paid ?? true)
+        setPaidTouched(true)
       } else {
         setDate('')
         setDescription('')
@@ -138,11 +151,42 @@ export default function TransactionModal({
         setTags('')
         setAttachmentUrl(null)
         setAttachmentName(null)
+        setPaid(true)
+        setPaidTouched(false)
       }
+      setRuleHint('')
       setErrors({})
       setServerError('')
     }
   }, [open, transaction, mainDependent])
+
+  // Compra no cartão conta como realizada (quem fica a pagar é a fatura)
+  const isCardAccount = useMemo(() => cardAccounts.some((a) => a.id === accountId), [cardAccounts, accountId])
+  useEffect(() => {
+    if (!open || paidTouched) return
+    setPaid(isCardAccount || !date || date <= todayLocalISO())
+  }, [open, paidTouched, date, isCardAccount])
+
+  /** Ao sair da descrição: aplica a regra automática que casar (só nos campos vazios). */
+  async function applyRuleSuggestion() {
+    if (isEdit) return
+    const match = await fetchRuleMatch(description)
+    if (!match) return
+    const applied: string[] = []
+    if (match.categoryId && !categoryId && categories.some((c) => c.id === match.categoryId)) {
+      setCategoryId(match.categoryId)
+      applied.push('categoria')
+    }
+    if (match.accountId && !accountId && accounts.some((a) => a.id === match.accountId)) {
+      setAccountId(match.accountId)
+      applied.push('conta')
+    }
+    if (match.dependentId && (!dependentId || dependentId === mainDependent?.id) && dependents.some((d) => d.id === match.dependentId)) {
+      setDependentId(match.dependentId)
+      applied.push('dependente')
+    }
+    if (applied.length > 0) setRuleHint(`Preenchido pela regra automática: ${applied.join(', ')}.`)
+  }
 
   // Focus first input when modal opens
   useEffect(() => {
@@ -199,6 +243,7 @@ export default function TransactionModal({
       installmentTotal,
       paymentMethod,
     }
+    if (!isEdit || paid !== (transaction?.paid ?? true)) payload.paid = paid
 
     const trimmedTags = tags.trim()
     const hasExistingMetadata = Boolean(transaction?.tags || transaction?.attachmentUrl || transaction?.attachmentName)
@@ -346,12 +391,16 @@ export default function TransactionModal({
               maxLength={255}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              onBlur={() => void applyRuleSuggestion()}
               placeholder="Ex: Supermercado"
               className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary ${
                 errors.description ? 'border-red-500' : 'border-gray-300'
               }`}
             />
             {errors.description && <p className="mt-1 text-xs text-red-600">{errors.description}</p>}
+            {ruleHint && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-violet-600"><Sparkles className="h-3 w-3" /> {ruleHint}</p>
+            )}
           </div>
 
           {/* Valor */}
@@ -489,6 +538,26 @@ export default function TransactionModal({
               ))}
             </div>
           </div>
+
+          {/* Status: pago / a pagar */}
+          <label className="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={paid}
+              onChange={(e) => { setPaid(e.target.checked); setPaidTouched(true) }}
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+            />
+            <span>
+              <span className="font-medium">{kind === 'receita' ? 'Já recebido' : 'Já foi pago'}</span>
+              <span className="block text-[11px] text-gray-500">
+                {paid
+                  ? 'Entra no saldo atual da conta.'
+                  : kind === 'receita'
+                    ? 'Fica em "A receber" até você confirmar.'
+                    : 'Fica em "A pagar" e entra nos lembretes de vencimento.'}
+              </span>
+            </span>
+          </label>
 
           {/* Tags */}
           <div>

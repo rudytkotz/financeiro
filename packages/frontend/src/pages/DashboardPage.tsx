@@ -10,6 +10,7 @@ import { usePortfolioSummary } from '@/hooks/useInvestments'
 import { useFinancialHealth } from '@/hooks/useFinancialHealth'
 import { useAlerts } from '@/hooks/useAlerts'
 import { useSetIncome } from '@/hooks/useMutations'
+import { useBills, useReviewCount } from '@/hooks/useBills'
 import { CreditCard, Smartphone, Wallet, Banknote, TrendingDown, TrendingUp, DollarSign, SlidersHorizontal, X, ChevronRight, LineChart, PiggyBank, ArrowRight, Activity, Bell } from 'lucide-react'
 import type { PortfolioSummary, FinancialHealth, Alert } from '@financeiro/shared'
 import { Line, ComposedChart } from 'recharts'
@@ -123,6 +124,8 @@ export default function DashboardPage() {
       )}
 
       <TelegramTip />
+
+      <PendingStrip />
 
       {dashboard && !isLoading && (
         <>
@@ -634,5 +637,50 @@ function CategoryBars({ items, colorFor, onSelect }: {
         </li>
       ))}
     </ul>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Faixa "A pagar / Para revisar" — atalho para as pendências do dia a dia
+// ---------------------------------------------------------------------------
+function PendingStrip() {
+  const navigate = useNavigate()
+  const { data: bills } = useBills(7)
+  const { data: reviewCount } = useReviewCount()
+  if (!bills) return null
+
+  const overdueInvoices = bills.invoices.filter((i) => i.dueDate < bills.today)
+  const upcomingInvoices = bills.invoices.filter((i) => i.dueDate >= bills.today)
+  const overdueCount = bills.overdue.filter((t) => t.kind === 'despesa').length + overdueInvoices.length
+  const overdueTotal = bills.totals.overduePay + overdueInvoices.reduce((s, i) => s + i.remaining, 0)
+  const upcomingCount = bills.upcoming.filter((t) => t.kind === 'despesa').length + upcomingInvoices.length
+  const upcomingTotal = bills.totals.upcomingPay + upcomingInvoices.reduce((s, i) => s + i.remaining, 0)
+  const receive = bills.totals.overdueReceive + bills.totals.upcomingReceive
+
+  if (overdueCount === 0 && upcomingCount === 0 && receive === 0 && !reviewCount) return null
+
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      {(overdueCount > 0 || upcomingCount > 0 || receive > 0) && (
+        <button onClick={() => navigate('/transactions', { state: { tab: 'bills' } })}
+          className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-white px-4 py-3 text-left shadow-sm transition hover:bg-gray-50">
+          <span className="text-sm font-semibold text-gray-800">A pagar</span>
+          {overdueCount > 0 && (
+            <span className="text-xs font-semibold text-red-600">{overdueCount} vencida{overdueCount === 1 ? '' : 's'} · {formatCurrency(overdueTotal)}</span>
+          )}
+          {upcomingCount > 0 && (
+            <span className="text-xs text-gray-600">{upcomingCount} nos próximos 7 dias · {formatCurrency(upcomingTotal)}</span>
+          )}
+          {receive > 0 && <span className="text-xs text-emerald-600">A receber {formatCurrency(receive)}</span>}
+          <ChevronRight className="ml-auto h-4 w-4 text-gray-300" />
+        </button>
+      )}
+      {!!reviewCount && (
+        <button onClick={() => navigate('/transactions', { state: { tab: 'review' } })}
+          className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs font-semibold text-amber-800 shadow-sm transition hover:bg-amber-100">
+          {reviewCount} para revisar <ChevronRight className="h-4 w-4" />
+        </button>
+      )}
+    </div>
   )
 }

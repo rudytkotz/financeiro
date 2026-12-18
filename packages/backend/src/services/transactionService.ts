@@ -1,10 +1,12 @@
-import { eq, and, gte, lte, desc, or, isNull, sql } from 'drizzle-orm'
+import { eq, and, gte, lte, desc, asc, or, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { transactions, categories, dependents, imports } from '../db/schema.js'
 import type { Transaction } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
 import { randomUUID } from 'node:crypto'
+import { todayISO } from '../lib/dates.js'
+import { listUnpaidInvoices, type InvoiceDue } from './invoiceService.js'
 
 export type { ServiceError }
 
@@ -29,7 +31,7 @@ export interface CreateTransactionData {
   date: string
   description: string
   amount: number
-  categoryId: string
+  categoryId: string | null
   dependentId?: string | null
   accountId?: string | null
   operationType?: 'despesa' | 'reembolso'
@@ -39,6 +41,8 @@ export interface CreateTransactionData {
   tags?: string | null
   attachmentUrl?: string | null
   attachmentName?: string | null
+  /** Pago (true) ou a pagar/receber (false). Ausente: pago se a data já chegou ou se é cartão. */
+  paid?: boolean
 }
 
 export interface UpdateTransactionData {
@@ -54,6 +58,8 @@ export interface UpdateTransactionData {
   tags?: string | null
   attachmentUrl?: string | null
   attachmentName?: string | null
+  paid?: boolean
+  paidAt?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -66,6 +72,27 @@ function isValidDate(value: string): boolean {
   if (!DATE_REGEX.test(value)) return false
   const d = new Date(value + 'T00:00:00Z')
   return !isNaN(d.getTime()) && d.toISOString().startsWith(value)
+}
+
+/** A conta informada é um cartão de crédito? */
+async function isCardAccount(accountId: string | null | undefined, userId?: string): Promise<boolean> {
+  if (!accountId) return false
+  const [acc] = await db
+    .select({ type: accountsTable.type })
+    .from(accountsTable)
+    .where(userId ? and(eq(accountsTable.id, accountId), eq(accountsTable.userId, userId)) : eq(accountsTable.id, accountId))
+    .limit(1)
+  return acc?.type === 'cartao'
+}
+
+/**
+ * Status padrão de um lançamento quando o usuário não informa:
+ *  - compra no cartão (conta cartão) conta como realizada: quem fica "a pagar"
+ *    é a fatura, não cada compra;
+ *  - fora do cartão, fica pago se a data já chegou e a pagar se é futura.
+ */
+export function defaultPaid(date: string, isCard: boolean, today: string = todayISO()): boolean {
+  return isCard || date <= today
 }
 
 // ---------------------------------------------------------------------------
@@ -146,7 +173,22 @@ export async function listTransactions(params: ListTransactionsParams = {}, user
  *    - se 'despesa', o amount é sempre positivo
  *  - categoryId: obrigatório, deve existir no banco
  */
-export async function createTransaction(data: CreateTransactionData, userId?: string): Promise<Transaction> {
+export interface CreateTransactionOptions {
+  /** origem do lançamento (padrão: manual) */
+  source?: 'manual' | 'telegram'
+  /** marca para a caixa "Para revisar" */
+  needsReview?: boolean
+  /** permite lançar sem categoria (Telegram); o app sempre exige */
+  allowUncategorized?: boolean
+}
+
+export async function createTransaction(
+  data: CreateTransactionData,
+  userId?: string,
+  opts: CreateTransactionOptions = {},
+): Promise<Transaction> {
+  const source = opts.source ?? 'manual'
+  const needsReview = opts.needsReview ?? false
   const { date, description, categoryId, operationType, paymentMethod } = data
   const kind = data.kind === 'receita' ? 'receita' : 'despesa'
   let { amount } = data
@@ -182,18 +224,20 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
   }
 
   // Validar categoryId
-  if (!categoryId) {
+  if (!categoryId && !opts.allowUncategorized) {
     throw makeError(422, 'VALIDATION_ERROR', 'A categoria é obrigatória.')
   }
 
-  const [category] = await db
-    .select({ id: categories.id })
-    .from(categories)
-    .where(userId ? and(eq(categories.id, categoryId), eq(categories.userId, userId)) : eq(categories.id, categoryId))
-    .limit(1)
+  if (categoryId) {
+    const [category] = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(userId ? and(eq(categories.id, categoryId), eq(categories.userId, userId)) : eq(categories.id, categoryId))
+      .limit(1)
 
-  if (!category) {
-    throw makeError(422, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.')
+    if (!category) {
+      throw makeError(422, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.')
+    }
   }
 
   // Garantir que conta e dependente (se informados) pertencem ao usuário
@@ -208,8 +252,19 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
     throw makeError(422, 'VALIDATION_ERROR', 'O número de parcelas deve ser entre 1 e 24.')
   }
 
+  // Status pago / a pagar
+  const isCard = await isCardAccount(data.accountId, userId)
+  const today = todayISO()
+  const paidFor = (rowDate: string, index: number): boolean => {
+    if (index === 0 && data.paid !== undefined) return data.paid
+    // Parcelas futuras: no cartão (ou crédito) ficam realizadas; fora dele, a pagar
+    if (index > 0) return isCard || (paymentMethod ?? 'credito') === 'credito' || rowDate <= today
+    return defaultPaid(rowDate, isCard, today)
+  }
+
   // Inserir transação (ou múltiplas parcelas)
   if (parsedInstallments === 1) {
+    const paid = paidFor(date, 0)
     // Sem parcelamento — inserção simples
     const [created] = await db
       .insert(transactions)
@@ -217,17 +272,20 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
         date,
         description: trimmedDesc,
         amount,
-        categoryId,
+        categoryId: categoryId || null,
         dependentId: data.dependentId ?? null,
         accountId: data.accountId ?? null,
         kind,
-        source: 'manual',
+        source,
+        needsReview,
         importId: null,
         referenceMonth: date.substring(0, 7),
         paymentMethod: paymentMethod ?? 'credito',
         tags: data.tags ?? null,
         attachmentUrl: data.attachmentUrl ?? null,
         attachmentName: data.attachmentName ?? null,
+        paid,
+        paidAt: paid ? (date <= today ? date : today) : null,
         userId: userId ?? null,
       })
       .returning()
@@ -259,10 +317,11 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
       date: installDate,
       description: trimmedDesc,
       amount: installAmount,
-      categoryId,
+      categoryId: categoryId || null,
       dependentId: data.dependentId ?? null as string | null,
       accountId: data.accountId ?? null as string | null,
-      source: 'manual' as const,
+      source,
+      needsReview,
       importId: null as string | null,
       referenceMonth: refMonth,
       installmentCurrent: i + 1,
@@ -270,6 +329,8 @@ export async function createTransaction(data: CreateTransactionData, userId?: st
       purchaseId,
       paymentMethod: paymentMethod ?? 'credito',
       tags: data.tags ?? null,
+      paid: paidFor(installDate, i),
+      paidAt: paidFor(installDate, i) ? installDate : null,
       userId: userId ?? null,
     }
   })
@@ -336,7 +397,7 @@ export async function updateTransaction(id: string, data: UpdateTransactionData,
     // Lançamentos manuais aparecem no mês da própria data: ao mudar a data,
     // o mês de referência acompanha. Importados mantêm o mês da fatura.
     const followsDate = existing.referenceMonth == null || existing.referenceMonth === existing.date.substring(0, 7)
-    if (existing.source === 'manual' && followsDate) {
+    if (existing.source !== 'csv' && followsDate) {
       updates.referenceMonth = data.date.substring(0, 7)
     }
   }
@@ -423,6 +484,24 @@ export async function updateTransaction(id: string, data: UpdateTransactionData,
   if (data.tags !== undefined) updates.tags = data.tags
   if (data.attachmentUrl !== undefined) updates.attachmentUrl = data.attachmentUrl
   if (data.attachmentName !== undefined) updates.attachmentName = data.attachmentName
+
+  // Status pago / a pagar
+  if (data.paid !== undefined && existing.kind !== 'transfer') {
+    updates.paid = data.paid
+    if (!data.paid) {
+      updates.paidAt = null
+    } else if (data.paidAt !== undefined && data.paidAt !== null) {
+      if (!isValidDate(data.paidAt)) {
+        throw makeError(422, 'VALIDATION_ERROR', 'A data de pagamento deve estar no formato YYYY-MM-DD.')
+      }
+      updates.paidAt = data.paidAt
+    } else if (!existing.paid || !existing.paidAt) {
+      updates.paidAt = todayISO()
+    }
+  }
+
+  // Editar um lançamento é revisá-lo
+  if (existing.needsReview) updates.needsReview = false
 
   // Atualizar com updatedAt
   updates.updatedAt = new Date()
@@ -768,4 +847,229 @@ export async function deleteTransfer(transferId: string, userId: string): Promis
   }
 
   await db.delete(transactions).where(and(eq(transactions.transferId, transferId), eq(transactions.userId, userId)))
+}
+
+// ---------------------------------------------------------------------------
+// Contas a pagar / a receber
+// ---------------------------------------------------------------------------
+
+export interface BillsResult {
+  today: string
+  invoices: InvoiceDue[]   // faturas de cartão fechadas e não quitadas
+  overdue: Transaction[]   // vencidas (data < hoje)
+  upcoming: Transaction[]  // de hoje até hoje + days
+  totals: {
+    overduePay: number      // centavos a pagar vencidos
+    overdueReceive: number  // centavos a receber vencidos
+    upcomingPay: number
+    upcomingReceive: number
+  }
+}
+
+function addDaysISO(dateISO: string, days: number): string {
+  const d = new Date(`${dateISO}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Lançamentos ainda não pagos (despesas a pagar e receitas a receber):
+ * os vencidos e os que vencem nos próximos `days` dias.
+ */
+export async function listBills(userId: string, days = 7): Promise<BillsResult> {
+  const today = todayISO()
+  const until = addDaysISO(today, Math.max(0, Math.min(days, 90)))
+
+  const rows = await db
+    .select()
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
+        eq(transactions.paid, false),
+        inArray(transactions.kind, ['despesa', 'receita']),
+        lte(transactions.date, until),
+      ),
+    )
+    .orderBy(asc(transactions.date), asc(transactions.description))
+
+  const overdue = rows.filter((t) => t.date < today)
+  const upcoming = rows.filter((t) => t.date >= today)
+  const sum = (list: Transaction[], kind: string) =>
+    list.filter((t) => t.kind === kind).reduce((s, t) => s + t.amount, 0)
+
+  const invoices = await listUnpaidInvoices(userId, until)
+
+  return {
+    today,
+    invoices,
+    overdue,
+    upcoming,
+    totals: {
+      overduePay: sum(overdue, 'despesa'),
+      overdueReceive: sum(overdue, 'receita'),
+      upcomingPay: sum(upcoming, 'despesa'),
+      upcomingReceive: sum(upcoming, 'receita'),
+    },
+  }
+}
+
+export interface PayTransactionData {
+  paidAt?: string            // data do pagamento (padrão: hoje)
+  amount?: number            // valor efetivamente pago (centavos, positivo)
+  accountId?: string | null  // conta de onde saiu / onde entrou
+}
+
+/** Marca um lançamento como pago (ou recebido), opcionalmente ajustando valor e conta. */
+export async function payTransaction(id: string, data: PayTransactionData, userId: string): Promise<Transaction> {
+  const [existing] = await db
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId), isNull(transactions.deletedAt)))
+    .limit(1)
+  if (!existing) throw makeError(404, 'NOT_FOUND', 'Transação não encontrada.')
+  if (existing.kind === 'transfer') throw makeError(422, 'VALIDATION_ERROR', 'Transferências não têm status de pagamento.')
+
+  const paidAt = data.paidAt ?? todayISO()
+  if (!isValidDate(paidAt)) {
+    throw makeError(422, 'VALIDATION_ERROR', 'A data de pagamento deve estar no formato YYYY-MM-DD.')
+  }
+
+  const updates: Record<string, unknown> = { paid: true, paidAt, updatedAt: new Date() }
+  if (data.amount !== undefined) {
+    const abs = Math.abs(data.amount)
+    if (!Number.isInteger(abs) || abs === 0 || abs > 999999999) {
+      throw makeError(422, 'VALIDATION_ERROR', 'O valor deve ser um inteiro diferente de zero (máx R$ 9.999.999,99).')
+    }
+    // Mantém o sinal do lançamento (reembolso negativo)
+    updates.amount = existing.amount < 0 ? -abs : abs
+  }
+  if (data.accountId !== undefined) {
+    await assertAccountOwnership(data.accountId, userId)
+    updates.accountId = data.accountId
+  }
+
+  const [updated] = await db
+    .update(transactions)
+    .set(updates)
+    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+    .returning()
+  return updated
+}
+
+/** Volta um lançamento para "a pagar". */
+export async function unpayTransaction(id: string, userId: string): Promise<Transaction> {
+  const [updated] = await db
+    .update(transactions)
+    .set({ paid: false, paidAt: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(transactions.id, id),
+        eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
+        sql`${transactions.kind} <> 'transfer'`,
+      ),
+    )
+    .returning()
+  if (!updated) throw makeError(404, 'NOT_FOUND', 'Transação não encontrada.')
+  return updated
+}
+
+// ---------------------------------------------------------------------------
+// Caixa "Para revisar"
+// ---------------------------------------------------------------------------
+
+export interface ReviewResult {
+  transactions: Transaction[]
+  count: number
+}
+
+/**
+ * Lançamentos que pedem atenção: marcados para revisão (Telegram, importação)
+ * ou sem categoria. Transferências não entram (não têm categoria).
+ */
+export async function listForReview(userId: string, limit = 300): Promise<ReviewResult> {
+  const where = and(
+    eq(transactions.userId, userId),
+    isNull(transactions.deletedAt),
+    inArray(transactions.kind, ['despesa', 'receita']),
+    or(eq(transactions.needsReview, true), isNull(transactions.categoryId)),
+  )
+
+  const [countRow] = await db
+    .select({ count: sql<string>`COUNT(*)` })
+    .from(transactions)
+    .where(where)
+
+  const rows = await db
+    .select()
+    .from(transactions)
+    .where(where)
+    .orderBy(desc(transactions.date), desc(transactions.createdAt))
+    .limit(limit)
+
+  return { transactions: rows, count: Number(countRow?.count ?? 0) }
+}
+
+/** Só a contagem (para o selo no menu). */
+export async function countForReview(userId: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<string>`COUNT(*)` })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
+        inArray(transactions.kind, ['despesa', 'receita']),
+        or(eq(transactions.needsReview, true), isNull(transactions.categoryId)),
+      ),
+    )
+  return Number(row?.count ?? 0)
+}
+
+export interface ReviewBatchData {
+  ids: string[]
+  categoryId?: string | null
+  dependentId?: string | null
+}
+
+/**
+ * Revisa vários lançamentos de uma vez: aplica categoria/dependente (se
+ * informados) e tira a marca de revisão. Lançamentos que continuarem sem
+ * categoria seguem na caixa.
+ */
+export async function reviewTransactions(data: ReviewBatchData, userId: string): Promise<number> {
+  const ids = [...new Set(data.ids)]
+  if (ids.length === 0) return 0
+
+  const updates: Record<string, unknown> = { needsReview: false, updatedAt: new Date() }
+  if (data.categoryId !== undefined) {
+    if (data.categoryId) {
+      const [category] = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.id, data.categoryId), eq(categories.userId, userId)))
+        .limit(1)
+      if (!category) throw makeError(422, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.')
+    }
+    updates.categoryId = data.categoryId || null
+  }
+  if (data.dependentId !== undefined) {
+    await assertDependentOwnership(data.dependentId, userId)
+    updates.dependentId = data.dependentId
+  }
+
+  const updated = await db
+    .update(transactions)
+    .set(updates)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        inArray(transactions.id, ids),
+        inArray(transactions.kind, ['despesa', 'receita']),
+      ),
+    )
+    .returning({ id: transactions.id })
+  return updated.length
 }
