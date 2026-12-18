@@ -11,6 +11,8 @@ import {
   text,
   index,
   uniqueIndex,
+  numeric,
+  jsonb,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
@@ -23,8 +25,32 @@ export const users = pgTable('users', {
   username: varchar('username', { length: 50 }).notNull().unique(),
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   isAdmin: boolean('is_admin').notNull().default(false),
+  // Sobe ao trocar a senha ou "sair de todos os aparelhos": invalida tokens antigos
+  tokenVersion: integer('token_version').notNull().default(0),
+  // Código de confirmação pelo Telegram ao entrar
+  twoFactor: boolean('two_factor').notNull().default(false),
+  onboardingDone: boolean('onboarding_done').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 })
+
+// ---------------------------------------------------------------------------
+// login_events — histórico de acessos (sucesso e falha)
+// ---------------------------------------------------------------------------
+export const loginEvents = pgTable(
+  'login_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    success: boolean('success').notNull(),
+    ip: varchar('ip', { length: 64 }),
+    userAgent: varchar('user_agent', { length: 255 }),
+    method: varchar('method', { length: 20 }).notNull().default('senha'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    userIdx: index('login_events_user_idx').on(table.userId, table.createdAt),
+  })
+)
 
 // ---------------------------------------------------------------------------
 // categories
@@ -36,6 +62,10 @@ export const categories = pgTable(
     name: varchar('name', { length: 50 }).notNull(),
     isDefault: boolean('is_default').notNull().default(false),
     color: varchar('color', { length: 7 }), // hex color, e.g. '#ef4444', nullable
+    // 'despesa' | 'receita'
+    kind: varchar('kind', { length: 10 }).notNull().default('despesa'),
+    // Categoria mãe (um nível de subcategoria). Nullable.
+    parentId: uuid('parent_id'),
     userId: uuid('user_id').references(() => users.id),
   },
   (table) => ({
@@ -115,6 +145,9 @@ export const transactions = pgTable(
     attachmentName: varchar('attachment_name', { length: 255 }),
     // Vínculo com o modelo recorrente que gerou esta transação (nullable)
     recurringId: uuid('recurring_id'),
+    // Parcela de dívida/financiamento (debt_installment null = amortização extra)
+    debtId: uuid('debt_id'),
+    debtInstallment: integer('debt_installment'),
     // Identificador da compra: todas as parcelas de uma mesma compra parcelada
     // compartilham o mesmo purchaseId (null para compras à vista)
     purchaseId: uuid('purchase_id'),
@@ -181,6 +214,9 @@ export const accounts = pgTable(
     // Dependente dono da conta (ex: conta do filho). Nullable.
     dependentId: uuid('dependent_id'),
     archived: boolean('archived').notNull().default(false),
+    // Última conferência do saldo com o banco
+    reconciledAt: date('reconciled_at'),
+    reconciledBalance: bigint('reconciled_balance', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     userId: uuid('user_id').notNull().references(() => users.id),
   },
@@ -220,6 +256,10 @@ export const investments = pgTable(
     // Taxa contratada: para pos_cdi = % do CDI (ex: 110.00); prefixado/ipca = % a.a.
     // Armazenada como basis points * 100 (ex: 110.00% = 11000) para precisão
     rateValue: integer('rate_value'),
+    // Tesouro Direto: nome do título (ex: 'Tesouro IPCA+') e quantidade de títulos,
+    // para usar o preço oficial (marcação a mercado)
+    bondType: varchar('bond_type', { length: 60 }),
+    bondQuantity: doublePrecision('bond_quantity'),
 
     // Conta/corretora onde o ativo está custodiado (nullable)
     accountId: uuid('account_id'),
@@ -243,8 +283,8 @@ export const investmentTransactions = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     investmentId: uuid('investment_id').notNull().references(() => investments.id, { onDelete: 'cascade' }),
-    // 'compra' | 'venda'
-    operation: varchar('operation', { length: 10 }).notNull(),
+    // 'compra' | 'venda' | 'desdobramento' (quantity = fator) | 'bonificacao'
+    operation: varchar('operation', { length: 15 }).notNull(),
     // double precision: permite quantidades fracionadas (cripto, frações de ações)
     quantity: doublePrecision('quantity').notNull(),
     // Preço unitário em centavos
@@ -342,6 +382,8 @@ export const recurringTransactions = pgTable(
     startMonth: varchar('start_month', { length: 7 }).notNull(), // YYYY-MM
     endMonth: varchar('end_month', { length: 7 }),               // YYYY-MM (nullable = sem fim)
     active: boolean('active').notNull().default(true),
+    // Renda principal do usuário (substitui a antiga "renda fixa mensal")
+    isMainIncome: boolean('is_main_income').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     userId: uuid('user_id').notNull().references(() => users.id),
   },
@@ -361,12 +403,30 @@ export const budgets = pgTable(
     month: varchar('month', { length: 7 }).notNull(), // YYYY-MM
     // Teto planejado em centavos
     amount: bigint('amount', { mode: 'number' }).notNull(),
+    // Sobra do mês passa para o seguinte (estilo YNAB)
+    rollover: boolean('rollover').notNull().default(false),
     userId: uuid('user_id').notNull().references(() => users.id),
   },
   (table) => ({
     // Um orçamento por categoria/mês/usuário
     uniqueIdx: uniqueIndex('budgets_category_month_user_idx').on(table.categoryId, table.month, table.userId),
     userMonthIdx: index('budgets_user_month_idx').on(table.userId, table.month),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// budget_caps — teto geral de gastos do mês (vale até ser alterado)
+// ---------------------------------------------------------------------------
+export const budgetCaps = pgTable(
+  'budget_caps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    month: varchar('month', { length: 7 }).notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userMonthIdx: uniqueIndex('budget_caps_user_month_idx').on(table.userId, table.month),
   })
 )
 
@@ -437,11 +497,88 @@ export const categorizationRules = pgTable(
   })
 )
 
+// ---------------------------------------------------------------------------
+// debts — dívidas, empréstimos e financiamentos (Price/SAC)
+// ---------------------------------------------------------------------------
+export const debts = pgTable(
+  'debts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 80 }).notNull(),
+    // 'financiamento' | 'emprestimo' | 'outro'
+    kind: varchar('kind', { length: 20 }).notNull().default('emprestimo'),
+    principal: bigint('principal', { mode: 'number' }).notNull(), // centavos
+    monthlyRate: numeric('monthly_rate', { precision: 10, scale: 6 }).notNull().default('0'), // % ao mês
+    installments: integer('installments').notNull(),
+    system: varchar('system', { length: 10 }).notNull().default('price'), // 'price' | 'sac'
+    firstDueDate: date('first_due_date').notNull(),
+    paidBefore: integer('paid_before').notNull().default(0), // parcelas já pagas antes de cadastrar
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    prepayments: jsonb('prepayments').$type<{ afterInstallment: number; amount: number; mode: 'prazo' | 'parcela'; date: string }[]>().notNull().default([]),
+    archived: boolean('archived').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userIdx: index('debts_user_idx').on(table.userId),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// import_templates — mapeamento de colunas de CSV por banco (salvo pelo usuário)
+// ---------------------------------------------------------------------------
+export const importTemplates = pgTable(
+  'import_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 60 }).notNull(),
+    signature: text('signature').notNull(),
+    mapping: jsonb('mapping').$type<Record<string, string | boolean | null>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userSigIdx: uniqueIndex('import_templates_user_sig_idx').on(table.userId, table.signature),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// account_shares — o dono dá acesso às suas finanças para outro usuário
+// ---------------------------------------------------------------------------
+export const accountShares = pgTable(
+  'account_shares',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    memberId: uuid('member_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    permission: varchar('permission', { length: 10 }).notNull().default('ver'), // 'ver' | 'editar'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    ownerMemberIdx: uniqueIndex('account_shares_owner_member_idx').on(table.ownerId, table.memberId),
+    memberIdx: index('account_shares_member_idx').on(table.memberId),
+  })
+)
+
 export const telegramLinks = pgTable('telegram_links', {
   id: uuid('id').primaryKey().defaultRandom(),
   chatId: varchar('chat_id', { length: 50 }).notNull().unique(),
   userId: uuid('user_id').notNull().references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  // Preferências de notificação (alertas diários, resumo semanal e mensal)
+  notifyDaily: boolean('notify_daily').notNull().default(true),
+  notifyWeekly: boolean('notify_weekly').notNull().default(true),
+  notifyMonthly: boolean('notify_monthly').notNull().default(true),
+})
+
+// ---------------------------------------------------------------------------
+// job_runs — última execução de cada rotina agendada (evita envio duplicado)
+// ---------------------------------------------------------------------------
+export const jobRuns = pgTable('job_runs', {
+  job: varchar('job', { length: 40 }).primaryKey(),
+  lastRun: varchar('last_run', { length: 10 }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 })
 
 // ---------------------------------------------------------------------------
@@ -497,3 +634,26 @@ export type NewGoalContribution = typeof goalContributions.$inferInsert
 
 export type CategorizationRule = typeof categorizationRules.$inferSelect
 export type NewCategorizationRule = typeof categorizationRules.$inferInsert
+
+// ---------------------------------------------------------------------------
+// price_alerts — avisar no Telegram quando um ativo passar de um preço
+// ---------------------------------------------------------------------------
+export const priceAlerts = pgTable(
+  'price_alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    investmentId: uuid('investment_id').notNull().references(() => investments.id, { onDelete: 'cascade' }),
+    // 'acima' | 'abaixo'
+    direction: varchar('direction', { length: 10 }).notNull(),
+    targetPrice: bigint('target_price', { mode: 'number' }).notNull(), // centavos
+    active: boolean('active').notNull().default(true),
+    triggeredAt: timestamp('triggered_at', { withTimezone: true }),
+    triggeredPrice: bigint('triggered_price', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    userIdx: index('price_alerts_user_id_idx').on(table.userId),
+  })
+)
+export type PriceAlert = typeof priceAlerts.$inferSelect

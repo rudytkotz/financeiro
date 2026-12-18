@@ -3,9 +3,12 @@ import { useRecurring, useCreateRecurring, useDeleteRecurring, useUpdateRecurrin
 import { Pencil } from 'lucide-react'
 import { useCategories } from '@/hooks/useCategories'
 import { useAccounts } from '@/hooks/useAccounts'
-import type { RecurringTransaction } from '@financeiro/shared'
+import type { RecurringTransaction, SubscriptionSuggestion } from '@financeiro/shared'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/lib/api'
 import { Repeat, Plus, Trash2, TrendingUp, TrendingDown, Power, RefreshCw } from 'lucide-react'
 import AccountSelect from '@/components/AccountSelect'
+import { CategoryOptions } from '@/lib/categories'
 
 function getCurrentMonth() {
   const d = new Date()
@@ -115,6 +118,7 @@ export default function RecurringSection() {
 
   return (
     <div className="space-y-5">
+      <SubscriptionSuggestions />
       <div className="flex items-center justify-between">
         <p className="text-xs text-gray-400">
           Lançamentos que se repetem todo mês (aluguel, salário, assinaturas).
@@ -173,7 +177,7 @@ export default function RecurringSection() {
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
               <option value="">Sem categoria</option>
-              {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <CategoryOptions categories={categories} kind={kind} />
             </select>
             <AccountSelect
               accounts={accounts ?? []}
@@ -239,6 +243,76 @@ function RecurringItem({ item, accounts, onEdit, onDelete }: { item: RecurringTr
         <button onClick={onEdit} className="rounded-lg p-1.5 text-gray-300 hover:bg-gray-100 hover:text-gray-500" title="Editar"><Pencil className="h-3.5 w-3.5" /></button>
         <button onClick={onDelete} className="rounded-lg p-1.5 text-gray-300 hover:bg-red-50 hover:text-red-500" title="Excluir"><Trash2 className="h-3.5 w-3.5" /></button>
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Possíveis assinaturas (gastos que se repetem e ainda não são recorrentes)
+// ---------------------------------------------------------------------------
+const DISMISSED_KEY = 'subscription_suggestions_dismissed'
+const PAYMENT_METHODS = ['credito', 'pix', 'debito', 'dinheiro', 'outros']
+
+function nextMonth(ym: string) {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(y, m, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function SubscriptionSuggestions() {
+  const { data } = useQuery<SubscriptionSuggestion[]>({
+    queryKey: ['recurring', 'suggestions'],
+    queryFn: async () => (await api.get('/api/recurring/suggestions')).data,
+  })
+  const createRecurring = useCreateRecurring()
+  const [dismissed, setDismissed] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]') } catch { return [] }
+  })
+  const list = (data ?? []).filter((s) => !dismissed.includes(s.key))
+  if (list.length === 0) return null
+
+  function dismiss(key: string) {
+    const next = [...dismissed, key]
+    setDismissed(next)
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify(next))
+  }
+
+  function accept(s: SubscriptionSuggestion) {
+    const last = s.months[s.months.length - 1]
+    // Se já foi cobrada neste mês, a recorrente começa no próximo (sem duplicar)
+    createRecurring.mutate({
+      description: s.description,
+      amount: s.lastAmount,
+      kind: 'despesa',
+      categoryId: s.categoryId,
+      accountId: s.accountId,
+      paymentMethod: PAYMENT_METHODS.includes(s.paymentMethod) ? s.paymentMethod : 'outros',
+      dayOfMonth: s.dayOfMonth,
+      startMonth: nextMonth(last),
+    })
+  }
+
+  return (
+    <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
+      <p className="text-sm font-semibold text-violet-900">Possíveis assinaturas</p>
+      <p className="mt-0.5 text-[11px] text-violet-700">Estes gastos aparecem todo mês com valor parecido. Transforme em recorrente para entrarem na previsão.</p>
+      <ul className="mt-3 space-y-2">
+        {list.slice(0, 8).map((s) => (
+          <li key={s.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 shadow-sm">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-gray-800">{s.description}</p>
+              <p className="text-[11px] text-gray-500">
+                {formatCurrency(s.lastAmount)} · todo dia {s.dayOfMonth} · {s.months.length} meses seguidos
+                {s.priceIncreasePct && <span className="ml-1 font-medium text-amber-700">· subiu {s.priceIncreasePct.toLocaleString('pt-BR')}%</span>}
+              </p>
+            </div>
+            <div className="flex gap-1.5">
+              <button onClick={() => accept(s)} disabled={createRecurring.isPending} className="rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Transformar em recorrente</button>
+              <button onClick={() => dismiss(s.key)} className="rounded-lg px-2 py-1 text-[11px] text-gray-400 hover:text-gray-600">Ignorar</button>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

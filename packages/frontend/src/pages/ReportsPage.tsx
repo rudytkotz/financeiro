@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
-import { BarChart3, TrendingUp, CalendarRange, Calculator, LineChart as LineIcon } from 'lucide-react'
+import { BarChart3, TrendingUp, CalendarRange, Calculator, LineChart as LineIcon, Sparkles } from 'lucide-react'
 import ComparisonSection from './reports/ComparisonSection'
 import CashFlowSection from './reports/CashFlowSection'
 import NetWorthSection from './reports/NetWorthSection'
 import YearlySection from './reports/YearlySection'
 import SimulatorSection from './reports/SimulatorSection'
+import InsightsSection from './reports/InsightsSection'
 
-type TabKey = 'comparison' | 'cashflow' | 'networth' | 'yearly' | 'simulator'
+type TabKey = 'insights' | 'comparison' | 'cashflow' | 'networth' | 'yearly' | 'simulator'
 
 const TABS: { key: TabKey; label: string; icon: typeof BarChart3 }[] = [
+  { key: 'insights', label: 'Análises', icon: Sparkles },
   { key: 'comparison', label: 'Comparativo', icon: BarChart3 },
   { key: 'cashflow', label: 'Fluxo de caixa', icon: TrendingUp },
   { key: 'networth', label: 'Patrimônio', icon: LineIcon },
@@ -18,7 +20,7 @@ const TABS: { key: TabKey; label: string; icon: typeof BarChart3 }[] = [
 ]
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<TabKey>('comparison')
+  const [tab, setTab] = useState<TabKey>('insights')
 
   return (
     <div className="space-y-5">
@@ -42,6 +44,7 @@ export default function ReportsPage() {
         </div>
       </div>
 
+      {tab === 'insights' && <InsightsSection />}
       {tab === 'comparison' && <ComparisonSection />}
       {tab === 'cashflow' && <CashFlowSection />}
       {tab === 'networth' && <NetWorthSection />}

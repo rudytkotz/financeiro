@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useCreateRfInvestment, useUpdateRfInvestment } from '@/hooks/useInvestments'
+import { useCreateRfInvestment, useUpdateRfInvestment, useTesouroBonds } from '@/hooks/useInvestments'
 import { useAccounts } from '@/hooks/useAccounts'
 import AccountSelect from '@/components/AccountSelect'
 import type { RfAssetClass, RateType, Investment } from '@financeiro/shared'
@@ -39,7 +39,11 @@ export default function NewRfModal({ open, onClose, editing }: { open: boolean; 
   const [rateType, setRateType] = useState<RateType>('pos_cdi')
   const [rateValue, setRateValue] = useState('')
   const [accountId, setAccountId] = useState('')
+  const [bondType, setBondType] = useState('')
+  const [bondQuantity, setBondQuantity] = useState('')
   const [error, setError] = useState('')
+  const isTesouro = assetClass === 'tesouro'
+  const { data: bonds, isLoading: bondsLoading } = useTesouroBonds(open && isTesouro)
 
   useEffect(() => {
     if (open) {
@@ -52,8 +56,11 @@ export default function NewRfModal({ open, onClose, editing }: { open: boolean; 
         setRateType((editing.rateType as RateType) ?? 'pos_cdi')
         setRateValue(editing.rateValue !== null ? (editing.rateValue / 100).toString() : '')
         setAccountId(editing.accountId ?? '')
+        setBondType(editing.bondType ?? '')
+        setBondQuantity(editing.bondQuantity ? String(editing.bondQuantity).replace('.', ',') : '')
       } else {
         setName(''); setAssetClass('cdb'); setAmount(''); setMaturityDate(''); setRateType('pos_cdi'); setRateValue(''); setAccountId('')
+        setBondType(''); setBondQuantity('')
         setApplicationDate(new Date().toISOString().slice(0, 10))
       }
       setError('')
@@ -80,7 +87,10 @@ export default function NewRfModal({ open, onClose, editing }: { open: boolean; 
       rateType,
       rateValue: Math.round(rate * 100), // % → % * 100
       accountId: accountId || null,
+      bondType: isTesouro && bondType ? bondType : null,
+      bondQuantity: isTesouro && bondQuantity ? Number(bondQuantity.replace(',', '.')) || null : null,
     }
+    if (payload.bondType && !payload.maturityDate) { setError('Informe o vencimento do título.'); return }
 
     try {
       if (isEdit && editing) {
@@ -92,6 +102,18 @@ export default function NewRfModal({ open, onClose, editing }: { open: boolean; 
     } catch {
       setError(isEdit ? 'Erro ao atualizar.' : 'Erro ao cadastrar.')
     }
+  }
+
+  function pickBond(key: string) {
+    const b = (bonds ?? []).find((x) => `${x.bondType}|${x.maturityDate}` === key)
+    if (!b) { setBondType(''); return }
+    setBondType(b.bondType)
+    setMaturityDate(b.maturityDate)
+    const year = b.maturityDate.slice(0, 4)
+    if (!name.trim()) setName(`${b.bondType} ${year}`)
+    if (/selic/i.test(b.bondType)) { setRateType('pos_cdi'); if (!rateValue) setRateValue('100') }
+    else if (/ipca|renda\+|educa\+/i.test(b.bondType)) { setRateType('ipca_mais'); if (!rateValue && b.buyRate) setRateValue(String(b.buyRate).replace('.', ',')) }
+    else if (/prefixado/i.test(b.bondType)) { setRateType('prefixado'); if (!rateValue && b.buyRate) setRateValue(String(b.buyRate).replace('.', ',')) }
   }
 
   const currentRateHint = RATE_TYPES.find((r) => r.value === rateType)?.hint
@@ -126,6 +148,31 @@ export default function NewRfModal({ open, onClose, editing }: { open: boolean; 
               ))}
             </div>
           </div>
+
+          {isTesouro && (
+            <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-3 space-y-2">
+              <p className="text-[11px] text-violet-700">Escolha o título e a quantidade para usar o preço oficial do Tesouro Direto (atualizado todo dia útil). Sem isso, o valor é estimado pela taxa.</p>
+              {(bonds ?? []).length > 0 ? (
+                <select value={bondType ? `${bondType}|${maturityDate}` : ''} onChange={(e) => pickBond(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Escolha o título…</option>
+                  {bondType && !(bonds ?? []).some((b) => b.bondType === bondType && b.maturityDate === maturityDate) && (
+                    <option value={`${bondType}|${maturityDate}`}>{bondType} {maturityDate.slice(0, 4)}</option>
+                  )}
+                  {(bonds ?? []).map((b) => (
+                    <option key={`${b.bondType}|${b.maturityDate}`} value={`${b.bondType}|${b.maturityDate}`}>
+                      {b.bondType} {b.maturityDate.slice(0, 4)} · {b.basePrice.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={bondType} onChange={(e) => setBondType(e.target.value)} placeholder={bondsLoading ? 'Carregando títulos…' : 'Nome do título, ex.: Tesouro IPCA+'}
+                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm" />
+              )}
+              <input value={bondQuantity} onChange={(e) => setBondQuantity(e.target.value)} inputMode="decimal" placeholder="Quantidade de títulos (ex.: 1,25)"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm" />
+            </div>
+          )}
 
           <div>
             <label className="mb-1 block text-sm font-medium">Valor aplicado (R$)</label>

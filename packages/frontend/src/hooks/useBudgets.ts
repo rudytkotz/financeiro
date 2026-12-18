@@ -22,6 +22,29 @@ export function useSetBudget() {
     },
     onSuccess: (data) => {
       qc.setQueryData(['budgets', data.month], data)
+      void qc.invalidateQueries({ queryKey: ['budgets'], predicate: (q) => q.queryKey[1] !== data.month })
     },
+  })
+}
+
+export function useSetBudgetCap() {
+  const qc = useQueryClient()
+  return useMutation<BudgetSummary, Error, { month: string; amount: number }>({
+    mutationFn: async (payload) => {
+      const { data } = await api.put('/api/budgets/cap', payload)
+      return data
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['budgets'] }),
+  })
+}
+
+export function useApplyBudgetSuggestions() {
+  const qc = useQueryClient()
+  return useMutation<BudgetSummary, Error, string>({
+    mutationFn: async (month) => {
+      const { data } = await api.post('/api/budgets/suggestions', { month })
+      return data
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['budgets'] }),
   })
 }

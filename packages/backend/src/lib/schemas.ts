@@ -152,11 +152,15 @@ export const dashboardQuerySchema = z.object({
 export const createCategorySchema = z.object({
   name: z.string().trim().min(1, 'O nome da categoria é obrigatório.').max(50),
   color: hexColor.nullable().optional(),
+  kind: z.enum(['despesa', 'receita']).optional(),
+  parentId: uuid.nullable().optional(),
 })
 
 export const updateCategorySchema = z.object({
   name: z.string().trim().min(1).max(50),
   color: hexColor.nullable().optional(),
+  kind: z.enum(['despesa', 'receita']).optional(),
+  parentId: uuid.nullable().optional(),
 })
 
 // ---------------------------------------------------------------------------
@@ -204,6 +208,7 @@ export const createDependentSchema = z.object({
 export const setIncomeSchema = z.object({
   amount: z.number().int().min(1).max(99_999_999_999),
   accountId: uuid.nullable().optional(),
+  dayOfMonth: z.number().int().min(1).max(31).optional(),
 })
 
 // ---------------------------------------------------------------------------
@@ -212,6 +217,12 @@ export const setIncomeSchema = z.object({
 
 export const setBudgetSchema = z.object({
   categoryId: uuid,
+  month: month,
+  amount: z.number().int().min(0).max(99_999_999_999),
+  rollover: z.boolean().optional(),
+})
+
+export const setBudgetCapSchema = z.object({
   month: month,
   amount: z.number().int().min(0).max(99_999_999_999),
 })
@@ -257,6 +268,7 @@ export const addContributionSchema = z.object({
   amount: z.number().int().refine((n) => n !== 0, 'O valor não pode ser zero.'),
   date: dateISO,
   note: z.string().trim().max(120).nullable().optional(),
+  fromAccountId: uuid.nullable().optional(),
 })
 
 // ---------------------------------------------------------------------------
@@ -282,4 +294,47 @@ export const createUserSchema = z.object({
 export const authSchema = z.object({
   username: z.string().trim().min(3).max(50),
   password: z.string().min(4).max(100),
+})
+
+// ---------------------------------------------------------------------------
+// Dívidas e financiamentos
+// ---------------------------------------------------------------------------
+export const createDebtSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  kind: z.enum(['financiamento', 'emprestimo', 'outro']).optional(),
+  principal: z.number().int().min(1).max(99_999_999_999),
+  monthlyRate: z.number().min(0).max(30),
+  installments: z.number().int().min(1).max(600),
+  system: z.enum(['price', 'sac']).optional(),
+  firstDueDate: dateISO,
+  paidBefore: z.number().int().min(0).max(599).optional(),
+  accountId: uuid.nullable().optional(),
+  categoryId: uuid.nullable().optional(),
+})
+
+export const updateDebtSchema = createDebtSchema.partial().extend({ archived: z.boolean().optional() })
+
+export const prepaymentSchema = z.object({
+  amount: z.number().int().min(1).max(99_999_999_999),
+  mode: z.enum(['prazo', 'parcela']),
+  date: dateISO.optional(),
+  fromAccountId: uuid.nullable().optional(),
+})
+
+export const reconcileSchema = z.object({
+  balance: z.number().int().min(-99_999_999_999).max(99_999_999_999),
+  date: dateISO.optional(),
+})
+
+export const importTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  signature: z.string().min(1).max(2000),
+  mapping: z.object({
+    date: z.string().min(1),
+    description: z.string().min(1),
+    value: z.string().min(1),
+    portador: z.string().nullable().optional(),
+    installment: z.string().nullable().optional(),
+    invertSign: z.boolean().optional(),
+  }),
 })

@@ -14,6 +14,11 @@ import {
 } from '../services/importService.js'
 import { loadRuleMatcher } from '../services/ruleService.js'
 import { getUserId } from '../lib/auth.js'
+import { db } from '../db/index.js'
+import { importTemplates } from '../db/schema.js'
+import { and, eq } from 'drizzle-orm'
+import { parse } from '../lib/validation.js'
+import { importTemplateSchema, idParamSchema } from '../lib/schemas.js'
 import { offsetMonth, purchaseIdForInstallment } from '../lib/purchase.js'
 
 // ---------------------------------------------------------------------------
@@ -309,6 +314,30 @@ const importRoutes: FastifyPluginAsync = async (app) => {
     const descriptions = Array.isArray(body.descriptions) ? body.descriptions.slice(0, 500) : []
     const map = await suggestCategories(descriptions, getUserId(request))
     return reply.send(map)
+  })
+
+  // Modelos de importação (colunas de CSV por banco)
+  app.get('/api/import-templates', async (request, reply) => {
+    const userId = getUserId(request)
+    return reply.send(await db.select().from(importTemplates).where(eq(importTemplates.userId, userId)).orderBy(importTemplates.name))
+  })
+
+  app.post('/api/import-templates', async (request, reply) => {
+    const userId = getUserId(request)
+    const { name, signature, mapping } = parse(importTemplateSchema, request.body)
+    const [row] = await db
+      .insert(importTemplates)
+      .values({ name, signature, mapping, userId })
+      .onConflictDoUpdate({ target: [importTemplates.userId, importTemplates.signature], set: { name, mapping } })
+      .returning()
+    return reply.status(201).send(row)
+  })
+
+  app.delete('/api/import-templates/:id', async (request, reply) => {
+    const userId = getUserId(request)
+    const { id } = parse(idParamSchema, request.params)
+    await db.delete(importTemplates).where(and(eq(importTemplates.id, id), eq(importTemplates.userId, userId)))
+    return reply.status(204).send()
   })
 }
 

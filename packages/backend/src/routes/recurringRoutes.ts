@@ -1,3 +1,4 @@
+import { findSubscriptions } from '../services/subscriptionService.js'
 import type { FastifyPluginAsync } from 'fastify'
 import {
   listRecurring,
@@ -12,6 +13,11 @@ import { parse } from '../lib/validation.js'
 import { createRecurringSchema, updateRecurringSchema, idParamSchema, monthQuerySchema } from '../lib/schemas.js'
 
 const recurringRoutes: FastifyPluginAsync = async (app) => {
+  // Gastos que se repetem todo mês e ainda não são recorrentes (assinaturas)
+  app.get('/api/recurring/suggestions', async (request, reply) => {
+    return reply.send(await findSubscriptions(getUserId(request)))
+  })
+
   app.get('/api/recurring', async (request, reply) => {
     return reply.send(await listRecurring(getUserId(request)))
   })

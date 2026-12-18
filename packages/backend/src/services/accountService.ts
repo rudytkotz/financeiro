@@ -6,7 +6,7 @@ import { makeError, type ServiceError } from '../lib/errors.js'
 import { getPortfolioSummary, getRvPositions, getRfPositions } from './investmentService.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
 import { signedOutflowSql, paidOutflowSql, pendingOutflowSql } from '../lib/money.js'
-import { currentMonthISO } from '../lib/dates.js'
+import { currentMonthISO, todayISO } from '../lib/dates.js'
 
 export type { ServiceError }
 
@@ -478,4 +478,41 @@ export async function deleteAccount(id: string, userId: string): Promise<void> {
     await tx.update(recurringTransactions).set({ accountId: null }).where(and(eq(recurringTransactions.accountId, id), eq(recurringTransactions.userId, userId)))
     await tx.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
   })
+}
+
+/**
+ * Conciliação: o usuário informa o saldo real da conta no banco. Se o app
+ * mostrar outro valor, cria um lançamento de ajuste (kind 'ajuste', não entra
+ * em relatórios de gastos/receitas) e guarda a data da conferência.
+ */
+export async function reconcileAccount(
+  id: string,
+  realBalance: number,
+  userId: string,
+  date: string = todayISO(),
+): Promise<{ account: AccountWithBalance; adjustment: number }> {
+  const all = await listAccounts(userId)
+  const acc = all.find((a) => a.id === id)
+  if (!acc) throw makeError(404, 'NOT_FOUND', 'Conta não encontrada.')
+  if (acc.type === 'cartao') throw makeError(422, 'NOT_SUPPORTED', 'Para cartões, confira pela fatura.')
+  const diff = acc.currentBalance - realBalance // positivo = app tem mais que o banco
+  if (diff !== 0) {
+    await db.insert(transactions).values({
+      date,
+      description: 'Ajuste de saldo (conferência)',
+      amount: diff,
+      kind: 'ajuste',
+      categoryId: null,
+      accountId: id,
+      paymentMethod: 'outros',
+      source: 'manual',
+      referenceMonth: date.slice(0, 7),
+      paid: true,
+      paidAt: date,
+      userId,
+    })
+  }
+  await db.update(accounts).set({ reconciledAt: date, reconciledBalance: realBalance }).where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
+  const updated = (await listAccounts(userId)).find((a) => a.id === id)!
+  return { account: updated, adjustment: diff === 0 ? 0 : -diff }
 }

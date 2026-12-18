@@ -11,15 +11,15 @@ const categoryRoutes: FastifyPluginAsync = async (app) => {
   })
 
   app.post('/api/categories', async (request, reply) => {
-    const { name, color } = parse(createCategorySchema, request.body)
-    const category = await createCategory(name, getUserId(request), color)
+    const { name, color, kind, parentId } = parse(createCategorySchema, request.body)
+    const category = await createCategory(name, getUserId(request), color, { kind, parentId })
     return reply.status(201).send(category)
   })
 
   app.put('/api/categories/:id', async (request, reply) => {
     const { id } = parse(idParamSchema, request.params)
-    const { name, color } = parse(updateCategorySchema, request.body)
-    const category = await renameCategory(id, name, getUserId(request), color)
+    const { name, color, kind, parentId } = parse(updateCategorySchema, request.body)
+    const category = await renameCategory(id, name, getUserId(request), color, { kind, parentId })
     return reply.status(200).send(category)
   })
 

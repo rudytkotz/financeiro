@@ -1,7 +1,7 @@
 import { eq, and, sql, gte, isNull } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO } from '../lib/dates.js'
-import { transactions, income, recurringTransactions, goals } from '../db/schema.js'
+import { transactions, recurringTransactions, goals } from '../db/schema.js'
 
 export interface MonthProjection {
   month: string              // YYYY-MM
@@ -71,21 +71,12 @@ export async function getFinancialHealth(userId: string, monthsAhead = 6): Promi
     )
     .groupBy(transactions.referenceMonth)
 
-  // Renda fixa por mês (histórico)
-  const incomeRows = await db
-    .select({ month: income.month, amount: income.amount })
-    .from(income)
-    .where(and(eq(income.userId, userId), gte(income.month, historyStart)))
-  const fixedIncomeByMonth = new Map(incomeRows.map((r) => [r.month, r.amount]))
-
   const monthsAnalyzed = monthly.length
   let sumExpenses = 0
   let sumIncome = 0
   for (const m of monthly) {
     sumExpenses += Number(m.expenses)
-    const txIncome = Number(m.incomeTx)
-    const fixed = fixedIncomeByMonth.get(m.month ?? '') ?? 0
-    sumIncome += txIncome + fixed
+    sumIncome += Number(m.incomeTx)
   }
 
   const avgMonthlyExpenses = monthsAnalyzed > 0 ? Math.round(sumExpenses / monthsAnalyzed) : 0
@@ -101,13 +92,7 @@ export async function getFinancialHealth(userId: string, monthsAhead = 6): Promi
     .from(transactions)
     .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt), eq(transactions.referenceMonth, now)))
 
-  const currentFixed = fixedIncomeByMonth.get(now) ?? 0
-  const [currentIncomeRow] = await db
-    .select({ amount: income.amount })
-    .from(income)
-    .where(and(eq(income.userId, userId), eq(income.month, now)))
-    .limit(1)
-  const currentMonthIncome = Number(currentAgg?.incomeTx ?? 0) + (currentIncomeRow?.amount ?? currentFixed)
+  const currentMonthIncome = Number(currentAgg?.incomeTx ?? 0)
   const currentMonthExpenses = Number(currentAgg?.expenses ?? 0)
   const savingsRate = currentMonthIncome > 0
     ? Math.round(((currentMonthIncome - currentMonthExpenses) / currentMonthIncome) * 10000) / 100

@@ -19,7 +19,7 @@ export interface Transaction {
   attachmentUrl: string | null     // comprovante (data URL ou link)
   attachmentName: string | null
   deletedAt: string | null         // soft delete (lixeira)
-  kind: 'despesa' | 'receita' | 'transfer'
+  kind: 'despesa' | 'receita' | 'transfer' | 'ajuste'
   recurringId: string | null
   purchaseId?: string | null
   paid: boolean                    // pago/recebido (false = a pagar / a receber)
@@ -73,6 +73,10 @@ export interface Goal {
   createdAt: string
   percentage: number       // currentAmount / targetAmount * 100
   remaining: number        // centavos
+  monthsLeft: number | null
+  monthlyNeeded: number | null   // quanto guardar por mês para chegar no prazo
+  expectedByNow: number | null   // quanto já deveria ter num ritmo constante
+  pace: 'concluida' | 'no_ritmo' | 'atrasada' | 'sem_prazo' | 'vencida'
 }
 
 export interface GoalContribution {
@@ -96,6 +100,7 @@ export interface AddContributionPayload {
   amount: number
   date: string
   note?: string | null
+  fromAccountId?: string | null   // gera transferência para a conta da meta
 }
 
 // Projeção / saúde financeira
@@ -122,16 +127,20 @@ export interface FinancialHealth {
 
 // Alertas
 export interface Alert {
-  kind: 'budget' | 'bill' | 'goal'
+  kind: 'budget' | 'bill' | 'goal' | 'invoice'
   severity: 'info' | 'warning' | 'danger'
   message: string
 }
+
+export type CategoryKind = 'despesa' | 'receita'
 
 export interface Category {
   id: string
   name: string           // max 50 chars
   isDefault: boolean
   color: string | null   // hex color, e.g. '#ef4444'
+  kind: CategoryKind
+  parentId: string | null // categoria mãe (um nível de subcategoria)
 }
 
 export interface Dependent {
@@ -140,11 +149,13 @@ export interface Dependent {
   isMain: boolean        // dependente principal do usuário
 }
 
+// Renda mensal principal (é uma recorrente de receita)
 export interface Income {
-  id: string
+  id: string             // id da recorrente
   month: string          // YYYY-MM
   amount: number         // positivo, centavos (integer)
   accountId: string | null // conta onde a renda entra (nullable)
+  dayOfMonth: number
 }
 
 // Contas / carteiras
@@ -162,6 +173,8 @@ export interface Account {
   parentAccountId: string | null // conta pai (cartão → conta corrente)
   dependentId: string | null     // dependente dono da conta
   archived: boolean
+  reconciledAt?: string | null      // última conferência com o banco
+  reconciledBalance?: number | null
   createdAt: string
   currentBalance: number       // centavos: só o que já foi pago/recebido
   projectedBalance: number     // centavos: atual ± o que está a pagar/receber até o fim do mês
@@ -263,6 +276,8 @@ export interface Investment {
   maturityDate: string | null      // YYYY-MM-DD (renda fixa)
   rateType: string | null          // 'pos_cdi' | 'prefixado' | 'ipca_mais'
   rateValue: number | null         // % * 100 (ex: 110.00% = 11000)
+  bondType?: string | null         // Tesouro Direto: nome do título
+  bondQuantity?: number | null     // Tesouro Direto: quantidade de títulos
   accountId: string | null         // conta/corretora onde o ativo está (nullable)
   createdAt: string
   updatedAt: string
@@ -271,7 +286,7 @@ export interface Investment {
 export interface InvestmentTransaction {
   id: string
   investmentId: string
-  operation: 'compra' | 'venda'
+  operation: InvestmentOperation
   quantity: number
   unitPrice: number   // centavos
   fees: number        // centavos
@@ -320,6 +335,32 @@ export interface RfPosition {
   profitLoss: number           // centavos
   profitLossPct: number
   cdiAnnual: number            // CDI atual (% a.a.)
+  priceSource: 'tesouro' | 'estimado'
+  priceDate: string | null
+}
+
+export interface TesouroBond {
+  bondType: string
+  maturityDate: string
+  baseDate: string
+  buyRate: number | null
+  sellRate: number | null
+  buyPrice: number | null
+  sellPrice: number | null
+  basePrice: number      // R$ por título
+}
+
+export interface PriceAlert {
+  id: string
+  investmentId: string
+  ticker: string | null
+  name: string
+  direction: 'acima' | 'abaixo'
+  targetPrice: number    // centavos
+  active: boolean
+  triggeredAt: string | null
+  triggeredPrice: number | null
+  currentPrice: number | null  // centavos
 }
 
 // Alocação da carteira (gráfico de pizza)
@@ -433,6 +474,9 @@ export interface SetTargetPayload {
   targetPct: number      // % * 100
 }
 
+/** compra/venda; desdobramento (quantity = fator) e bonificação (quantity = ações recebidas). */
+export type InvestmentOperation = 'compra' | 'venda' | 'desdobramento' | 'bonificacao'
+
 // Relatório de Imposto de Renda
 export interface TaxMonthRow {
   month: string          // YYYY-MM
@@ -440,9 +484,11 @@ export interface TaxMonthRow {
   salesTotal: number     // centavos
   profit: number         // centavos
   exempt: boolean
+  lossUsed: number       // prejuízo anterior abatido (centavos)
   taxableProfit: number  // centavos
   taxRate: number        // %
   taxDue: number         // centavos
+  lossCarry: number      // prejuízo acumulado do grupo após o mês (centavos)
 }
 
 export interface TaxReport {
@@ -451,6 +497,7 @@ export interface TaxReport {
   totalTaxDue: number
   totalProfit: number
   totalExemptProfit: number
+  carryForward: { comum: number; fii: number }
 }
 
 // Payloads
@@ -476,10 +523,12 @@ export interface CreateInvestmentRfPayload {
   rateType: RateType
   rateValue: number            // % * 100
   accountId?: string | null
+  bondType?: string | null
+  bondQuantity?: number | null
 }
 
 export interface CreateInvestmentTransactionPayload {
-  operation: 'compra' | 'venda'
+  operation: InvestmentOperation
   quantity: number
   unitPrice: number   // centavos
   fees?: number       // centavos
@@ -501,6 +550,7 @@ export interface DashboardSummary {
     categoryName: string
     amount: number
     percentage: number
+    children?: Array<{ categoryId: string; categoryName: string; amount: number }>
   }>
   expensesByDependent: Array<{
     dependentId: string
@@ -558,6 +608,8 @@ export interface SetDependentPayload {
 export interface CreateCategoryPayload {
   name: string
   color?: string | null  // hex color, e.g. '#ef4444'
+  kind?: CategoryKind
+  parentId?: string | null
 }
 
 export interface CreateDependentPayload {
@@ -567,6 +619,7 @@ export interface CreateDependentPayload {
 export interface SetIncomePayload {
   amount: number         // centavos
   accountId?: string | null
+  dayOfMonth?: number
 }
 
 // Orçamento por categoria
@@ -576,22 +629,30 @@ export interface BudgetRow {
   categoryName: string
   categoryColor: string | null
   amount: number         // teto planejado (centavos)
+  rollover: boolean      // sobra passa para o mês seguinte
+  carryOver: number      // sobra acumulada dos meses anteriores
+  available: number      // amount + carryOver
+  inheritedFrom: string | null // mês de onde o teto veio (null se definido neste mês)
+  suggested: number      // média dos 3 meses anteriores (centavos)
   spent: number          // gasto realizado (centavos)
-  remaining: number      // amount - spent
-  percentage: number     // spent / amount * 100
+  remaining: number      // available - spent
+  percentage: number     // spent / available * 100
 }
 
 export interface BudgetSummary {
   month: string
   totalBudget: number
   totalSpent: number
+  cap: number | null
+  capInheritedFrom: string | null
   rows: BudgetRow[]
 }
 
 export interface SetBudgetPayload {
   categoryId: string
   month: string
-  amount: number         // centavos (0 remove o orçamento)
+  amount: number         // centavos (0 encerra o orçamento a partir do mês)
+  rollover?: boolean
 }
 
 export interface SaveImportPayload {
@@ -665,7 +726,8 @@ export interface NetWorthPoint {
   month: string
   accounts: number       // saldo em contas (centavos)
   investments: number    // valor investido (centavos)
-  total: number
+  debts: number          // saldo devedor de dívidas/financiamentos (centavos)
+  total: number          // contas + investimentos − dívidas
   investmentsEstimated: boolean // true = sem snapshot real (aproximação)
 }
 
@@ -824,4 +886,102 @@ export interface PayInvoicePayload {
   fromAccountId: string
   amount?: number
   date?: string
+}
+
+// Dívidas, empréstimos e financiamentos
+export interface DebtPrepayment { afterInstallment: number; amount: number; mode: 'prazo' | 'parcela'; date: string }
+
+export interface Debt {
+  id: string
+  name: string
+  kind: 'financiamento' | 'emprestimo' | 'outro' | string
+  principal: number
+  monthlyRate: number          // % ao mês
+  installments: number
+  system: 'price' | 'sac'
+  firstDueDate: string
+  paidBefore: number
+  accountId: string | null
+  categoryId: string | null
+  archived: boolean
+  prepayments: DebtPrepayment[]
+  paidCount: number
+  totalInstallments: number
+  balance: number
+  nextPayment: { number: number; dueDate: string; amount: number } | null
+  remainingInterest: number
+  totalPaid: number
+  totalInterest: number
+  endDate: string | null
+}
+
+export interface DebtScheduleRow {
+  number: number
+  dueDate: string
+  payment: number
+  interest: number
+  amortization: number
+  balance: number
+  paid: boolean
+}
+
+export interface DebtDetail extends Debt { schedule: DebtScheduleRow[] }
+
+export interface CreateDebtPayload {
+  name: string
+  kind?: 'financiamento' | 'emprestimo' | 'outro'
+  principal: number
+  monthlyRate: number
+  installments: number
+  system?: 'price' | 'sac'
+  firstDueDate: string
+  paidBefore?: number
+  accountId?: string | null
+  categoryId?: string | null
+}
+
+export interface PrepaymentPayload { amount: number; mode: 'prazo' | 'parcela'; date?: string; fromAccountId?: string | null }
+
+export interface PrepaymentSimulation {
+  before: { installments: number; totalInterest: number; nextPayment: number | null }
+  after: { installments: number; totalInterest: number; nextPayment: number | null }
+  interestSaved: number
+  installmentsSaved: number
+}
+
+export interface SubscriptionSuggestion {
+  key: string
+  description: string
+  averageAmount: number
+  lastAmount: number
+  previousAmount: number | null
+  priceIncreasePct: number | null
+  dayOfMonth: number
+  months: string[]
+  categoryId: string | null
+  accountId: string | null
+  paymentMethod: string
+  chargedThisMonth: boolean
+}
+
+export interface InsightsResult {
+  month: string
+  flow: {
+    incomes: { name: string; amount: number }[]
+    expenses: { name: string; amount: number }[]
+    totalIncome: number
+    totalExpenses: number
+    saved: number
+  }
+  yearOverYear: {
+    period: string
+    currentYear: number
+    previousYear: number
+    categories: { name: string; current: number; previous: number; changePct: number | null }[]
+    totalCurrent: number
+    totalPrevious: number
+  }
+  tags: { tag: string; amount: number; count: number }[]
+  weekdays: { weekday: number; label: string; average: number; total: number }[]
+  topExpenses: { id: string; date: string; description: string; amount: number; categoryName: string | null }[]
 }

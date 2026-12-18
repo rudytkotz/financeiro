@@ -13,7 +13,12 @@ import {
   Sun,
   MoreHorizontal,
   X,
+  Landmark,
+  UserCog,
+  Eye,
 } from 'lucide-react'
+import { getActAs, setActAs } from '../lib/api'
+import OnboardingWizard from './OnboardingWizard'
 import { cn } from '../lib/utils'
 import { useAuth } from '../hooks/useAuth'
 import { useDarkMode } from '../hooks/useDarkMode'
@@ -23,6 +28,8 @@ export default function Layout() {
   const { isDark, toggle } = useDarkMode()
   const navigate = useNavigate()
   const [moreOpen, setMoreOpen] = useState(false)
+  const actAs = getActAs()
+  const [showOnboarding, setShowOnboarding] = useState(() => user?.onboardingDone === false && !actAs)
 
   const navItems = [
     { to: '/', label: 'Painel', icon: LayoutDashboard },
@@ -30,7 +37,9 @@ export default function Layout() {
     { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
     { to: '/investments', label: 'Investimentos', icon: LineChart },
     { to: '/goals', label: 'Metas', icon: Target },
+    { to: '/debts', label: 'Dívidas', icon: Landmark },
     { to: '/reports', label: 'Relatórios', icon: BarChart3 },
+    { to: '/settings', label: 'Minha conta', icon: UserCog },
     ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin', icon: Shield }] : []),
   ]
 
@@ -87,10 +96,19 @@ export default function Layout() {
 
       {/* Main content */}
       <main className="min-w-0 flex-1 pb-20 md:pb-0 md:ml-56">
+        {actAs && (
+          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-xs text-amber-900 shadow-sm">
+            <Eye className="h-4 w-4" />
+            <span>Você está vendo as finanças de <b>{actAs.username}</b>{actAs.permission === 'ver' ? ' (só leitura)' : ''}.</span>
+            <button onClick={() => setActAs(null)} className="font-semibold underline">Voltar para as minhas</button>
+          </div>
+        )}
         <div className="mx-auto max-w-7xl p-4 md:p-6">
           <Outlet />
         </div>
       </main>
+
+      {showOnboarding && <OnboardingWizard onClose={() => setShowOnboarding(false)} />}
 
       {/* Mobile bottom navigation — 4 principais + botão "Mais" */}
       <nav className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-around border-t bg-card py-1.5 md:hidden safe-bottom">

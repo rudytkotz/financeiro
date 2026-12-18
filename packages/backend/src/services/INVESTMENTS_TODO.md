@@ -34,15 +34,16 @@
 
 ## Limitações conhecidas do relatório de IR
 - Não trata day trade (apenas swing trade)
-- Não compensa prejuízo entre meses diferentes (só dentro do mesmo mês/classe)
-- Não considera eventos corporativos (desdobramento, bonificação)
+- Compensa prejuízo entre meses e anos (ações/ETF/BDR juntos, FII separado); lucro isento não consome prejuízo
+- Considera desdobramento/grupamento e bonificação no preço médio
 - É uma estimativa de apoio — não substitui apuração do contador
 
 ## v5 — automação e dados
 - [ ] Importar extrato de corretora (CSV da B3/corretoras)
-- [ ] Preço médio considerando desdobramentos/grupamentos (eventos corporativos)
+- [x] Preço médio considerando desdobramentos/grupamentos e bonificações (operações 'desdobramento' e 'bonificacao')
+- [x] Tesouro Direto pelo preço oficial (dados abertos do Tesouro Transparente, cache 12h; TESOURO_CSV_URL troca a fonte)
 - [ ] Cotação em tempo real (requer plano pago da brapi ou outra fonte)
-- [ ] Alertas de preço (ativo atingiu X)
+- [x] Alertas de preço (ativo atingiu X) pelo Telegram, conferidos a cada 30 min; comando /preco no bot
 
 ## Observações técnicas
 - **Fonte de cotações: Yahoo Finance** (gratuito, sem token). Tickers da B3 usam

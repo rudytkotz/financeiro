@@ -1,3 +1,4 @@
+import { getBondPrices, bondKey } from './tesouroService.js'
 import { eq, and, asc } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { accounts, investments, investmentTransactions } from '../db/schema.js'
@@ -74,6 +75,10 @@ export function roundQty(value: number): number {
   return Math.round(value * 1e8) / 1e8
 }
 
+/** compra/venda; desdobramento (quantity = fator) e bonificação (quantity = ações recebidas, unitPrice = custo atribuído). */
+export type InvestmentOperation = 'compra' | 'venda' | 'desdobramento' | 'bonificacao'
+export const OPERATIONS: InvestmentOperation[] = ['compra', 'venda', 'desdobramento', 'bonificacao']
+
 export function computePosition(txs: InvestmentTransaction[]): { quantity: number; averagePrice: number; investedTotal: number } {
   // Ordenar por data crescente para processar na ordem correta
   const ordered = [...txs].sort((a, b) => a.date.localeCompare(b.date))
@@ -85,6 +90,14 @@ export function computePosition(txs: InvestmentTransaction[]): { quantity: numbe
     if (tx.operation === 'compra') {
       const cost = Math.round(tx.quantity * tx.unitPrice) + tx.fees
       totalCost += cost
+      quantity = roundQty(quantity + tx.quantity)
+    } else if (tx.operation === 'desdobramento') {
+      // Desdobramento (fator > 1) ou grupamento (fator < 1): muda só a quantidade,
+      // o custo total fica igual e o preço médio se ajusta sozinho.
+      quantity = roundQty(quantity * tx.quantity)
+    } else if (tx.operation === 'bonificacao') {
+      // Bonificação: ações novas entram com o custo atribuído pela empresa
+      totalCost += Math.round(tx.quantity * tx.unitPrice)
       quantity = roundQty(quantity + tx.quantity)
     } else {
       // venda — reduz quantidade proporcionalmente ao custo médio
@@ -172,6 +185,8 @@ export interface CreateRfData {
   rateType: string
   rateValue: number
   accountId?: string | null
+  bondType?: string | null
+  bondQuantity?: number | null
 }
 
 export async function createRfInvestment(data: CreateRfData, userId: string): Promise<Investment> {
@@ -193,6 +208,8 @@ export async function createRfInvestment(data: CreateRfData, userId: string): Pr
       maturityDate: data.maturityDate ?? null,
       rateType: data.rateType,
       rateValue: data.rateValue,
+      bondType: data.bondType?.trim() || null,
+      bondQuantity: data.bondQuantity && data.bondQuantity > 0 ? data.bondQuantity : null,
       accountId: data.accountId ?? null,
       userId,
     })
@@ -267,6 +284,8 @@ export interface UpdateRfData {
   rateType?: string
   rateValue?: number
   accountId?: string | null
+  bondType?: string | null
+  bondQuantity?: number | null
 }
 
 export async function updateRfInvestment(id: string, data: UpdateRfData, userId: string): Promise<Investment> {
@@ -295,6 +314,8 @@ export async function updateRfInvestment(id: string, data: UpdateRfData, userId:
   if (data.maturityDate !== undefined) updates.maturityDate = data.maturityDate || null
   if (data.rateType !== undefined) updates.rateType = data.rateType
   if (data.rateValue !== undefined) updates.rateValue = data.rateValue
+  if (data.bondType !== undefined) updates.bondType = data.bondType?.trim() || null
+  if (data.bondQuantity !== undefined) updates.bondQuantity = data.bondQuantity && data.bondQuantity > 0 ? data.bondQuantity : null
   if (data.accountId !== undefined) {
     await assertInvestmentAccountTarget(data.accountId, userId)
     updates.accountId = data.accountId
@@ -309,7 +330,7 @@ export async function updateRfInvestment(id: string, data: UpdateRfData, userId:
 }
 
 export interface UpdateTxData {
-  operation?: 'compra' | 'venda'
+  operation?: InvestmentOperation
   quantity?: number
   unitPrice?: number
   fees?: number
@@ -326,7 +347,7 @@ export async function updateTransaction(txId: string, data: UpdateTxData, userId
 
   const updates: Record<string, unknown> = {}
   if (data.operation !== undefined) {
-    if (data.operation !== 'compra' && data.operation !== 'venda') throw makeError(422, 'VALIDATION_ERROR', 'Operação inválida.')
+    if (!OPERATIONS.includes(data.operation)) throw makeError(422, 'VALIDATION_ERROR', 'Operação inválida.')
     updates.operation = data.operation
   }
   if (data.quantity !== undefined) {
@@ -334,8 +355,10 @@ export async function updateTransaction(txId: string, data: UpdateTxData, userId
     updates.quantity = data.quantity
   }
   if (data.unitPrice !== undefined) {
-    if (!data.unitPrice || data.unitPrice <= 0) throw makeError(422, 'VALIDATION_ERROR', 'O preço unitário deve ser maior que zero.')
-    updates.unitPrice = data.unitPrice
+    const op = data.operation ?? tx.operation
+    const priceOptional = op === 'desdobramento' || op === 'bonificacao'
+    if (data.unitPrice < 0 || (!priceOptional && !data.unitPrice)) throw makeError(422, 'VALIDATION_ERROR', 'O preço unitário deve ser maior que zero.')
+    updates.unitPrice = op === 'desdobramento' ? 0 : data.unitPrice
   }
   if (data.fees !== undefined) updates.fees = data.fees
   if (data.date !== undefined) {
@@ -356,7 +379,7 @@ export async function updateTransaction(txId: string, data: UpdateTxData, userId
 // ---------------------------------------------------------------------------
 
 export interface CreateTxData {
-  operation: 'compra' | 'venda'
+  operation: InvestmentOperation
   quantity: number
   unitPrice: number
   fees?: number
@@ -373,9 +396,12 @@ export async function addTransaction(investmentId: string, data: CreateTxData, u
 
   if (!inv) throw makeError(404, 'NOT_FOUND', 'Investimento não encontrado.')
   if (inv.type !== 'renda_variavel') throw makeError(422, 'INVALID_TYPE', 'Operações só se aplicam a renda variável.')
-  if (data.operation !== 'compra' && data.operation !== 'venda') throw makeError(422, 'VALIDATION_ERROR', 'Operação inválida.')
-  if (!data.quantity || data.quantity <= 0) throw makeError(422, 'VALIDATION_ERROR', 'A quantidade deve ser maior que zero.')
-  if (!data.unitPrice || data.unitPrice <= 0) throw makeError(422, 'VALIDATION_ERROR', 'O preço unitário deve ser maior que zero.')
+  if (!OPERATIONS.includes(data.operation)) throw makeError(422, 'VALIDATION_ERROR', 'Operação inválida.')
+  if (!data.quantity || data.quantity <= 0) throw makeError(422, 'VALIDATION_ERROR', data.operation === 'desdobramento' ? 'Informe o fator (ex.: 2 para 1→2, 0,1 para grupamento 10→1).' : 'A quantidade deve ser maior que zero.')
+  if (data.operation === 'desdobramento' && data.quantity === 1) throw makeError(422, 'VALIDATION_ERROR', 'Fator 1 não muda nada.')
+  const priceOptional = data.operation === 'desdobramento' || data.operation === 'bonificacao'
+  if (!priceOptional && (!data.unitPrice || data.unitPrice <= 0)) throw makeError(422, 'VALIDATION_ERROR', 'O preço unitário deve ser maior que zero.')
+  if (data.unitPrice !== undefined && data.unitPrice < 0) throw makeError(422, 'VALIDATION_ERROR', 'O preço não pode ser negativo.')
   if (!data.date) throw makeError(422, 'VALIDATION_ERROR', 'A data é obrigatória.')
   if (data.fees !== undefined && data.fees < 0) throw makeError(422, 'VALIDATION_ERROR', 'As taxas não podem ser negativas.')
 
@@ -397,8 +423,8 @@ export async function addTransaction(investmentId: string, data: CreateTxData, u
       investmentId,
       operation: data.operation,
       quantity: data.quantity,
-      unitPrice: data.unitPrice,
-      fees: data.fees ?? 0,
+      unitPrice: data.operation === 'desdobramento' ? 0 : data.unitPrice ?? 0,
+      fees: priceOptional ? 0 : data.fees ?? 0,
       date: data.date,
       userId,
     })
@@ -541,6 +567,20 @@ export interface RfPosition {
   profitLoss: number           // centavos
   profitLossPct: number
   cdiAnnual: number            // CDI atual usado no cálculo
+  priceSource: 'tesouro' | 'estimado'  // preço oficial do Tesouro Direto ou estimativa pela taxa
+  priceDate: string | null     // dia do preço oficial
+}
+
+/**
+ * Valor pelo preço oficial do Tesouro Direto (PU base × quantidade de títulos),
+ * quando o título está identificado. null se não há preço.
+ */
+export async function tesouroMarketValue(inv: Investment): Promise<{ value: number; date: string } | null> {
+  if (inv.assetClass !== 'tesouro' || !inv.bondType || !inv.bondQuantity || !inv.maturityDate) return null
+  const prices = await getBondPrices()
+  const p = prices?.get(bondKey(inv.bondType, inv.maturityDate))
+  if (!p) return null
+  return { value: Math.round(p.basePrice * inv.bondQuantity * 100), date: p.baseDate }
 }
 
 /**
@@ -608,10 +648,13 @@ export async function getRfPositions(userId: string): Promise<RfPosition[]> {
   const positions: RfPosition[] = []
   for (const inv of rfInvestments) {
     const invested = inv.investedAmount ?? 0
-    const { currentValue, cdiAnnual } = await estimateRfCurrentValue(inv)
+    const estimated = await estimateRfCurrentValue(inv)
+    const cdiAnnual = estimated.cdiAnnual
+    const market = await tesouroMarketValue(inv)
+    const currentValue = market ? market.value : estimated.currentValue
     const profitLoss = currentValue - invested
     const profitLossPct = invested > 0 ? Math.round((profitLoss / invested) * 10000) / 100 : 0
-    positions.push({ investment: inv, investedAmount: invested, currentValue, profitLoss, profitLossPct, cdiAnnual })
+    positions.push({ investment: inv, investedAmount: invested, currentValue, profitLoss, profitLossPct, cdiAnnual, priceSource: market ? 'tesouro' : 'estimado', priceDate: market?.date ?? null })
   }
 
   return positions

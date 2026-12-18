@@ -12,6 +12,8 @@ import { sql } from 'drizzle-orm'
 import { Pool } from 'pg'
 import { env, jwtSecret, isProduction, isDev } from './lib/env.js'
 import { db, dbPool } from './db/index.js'
+import { applySharedAccess } from './services/shareService.js'
+import { currentTokenVersion } from './services/securityService.js'
 import { registerErrorHandler } from './lib/errorHandler.js'
 import authRoutes from './routes/authRoutes.js'
 import adminRoutes from './routes/adminRoutes.js'
@@ -30,6 +32,10 @@ import incomeRoutes from './routes/incomeRoutes.js'
 import transactionRoutes from './routes/transactionRoutes.js'
 import investmentRoutes from './routes/investmentRoutes.js'
 import analyticsRoutes from './routes/analyticsRoutes.js'
+import debtRoutes from './routes/debtRoutes.js'
+import shareRoutes from './routes/shareRoutes.js'
+import securityRoutes from './routes/securityRoutes.js'
+import accountDataRoutes from './routes/accountDataRoutes.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -77,6 +83,7 @@ await app.register(helmet, {
 await app.register(cors, {
   origin: isProduction && env.FRONTEND_URL ? env.FRONTEND_URL : true,
   credentials: true,
+  exposedHeaders: ['x-refresh-token'],
 })
 
 // Rate limit global, com limite mais rígido aplicado nas rotas de auth.
@@ -113,6 +120,22 @@ app.addHook('onRequest', async (request, reply) => {
   } catch {
     return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Token inválido ou ausente.' })
   }
+  // Token de antes de trocar a senha / "sair de todos os aparelhos": inválido
+  const payload = request.user as { id: string; username: string; isAdmin: boolean; tv?: number; iat?: number }
+  const version = await currentTokenVersion(payload.id)
+  if (version === null || (payload.tv ?? 0) !== version) {
+    return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sessão encerrada. Entre de novo.' })
+  }
+  // Sessão deslizante: depois de 1 dia, devolve um token novo (o app troca sozinho)
+  if (payload.iat && Date.now() / 1000 - payload.iat > 86_400) {
+    reply.header('x-refresh-token', app.jwt.sign({ id: payload.id, username: payload.username, isAdmin: payload.isAdmin, tv: version }))
+  }
+  // Ver as finanças de outra pessoa que compartilhou com você
+  const actAs = request.headers['x-act-as']
+  if (typeof actAs === 'string' && actAs) {
+    const result = await applySharedAccess(request, actAs)
+    if (result) return reply.status(result.status).send({ code: result.code, message: result.message })
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -147,6 +170,10 @@ await app.register(incomeRoutes)
 await app.register(transactionRoutes)
 await app.register(investmentRoutes)
 await app.register(analyticsRoutes)
+await app.register(debtRoutes)
+await app.register(shareRoutes)
+await app.register(securityRoutes)
+await app.register(accountDataRoutes)
 
 // ---------------------------------------------------------------------------
 // Frontend estático (produção)

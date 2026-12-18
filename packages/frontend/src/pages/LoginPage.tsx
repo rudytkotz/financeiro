@@ -9,8 +9,10 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [challengeId, setChallengeId] = useState<string | null>(null)
+  const [code, setCode] = useState('')
 
-  const { login, register } = useAuth()
+  const { login, verifyCode, register } = useAuth()
   const navigate = useNavigate()
 
   const handleSubmit = async (e: FormEvent) => {
@@ -19,13 +21,24 @@ export default function LoginPage() {
     setLoading(true)
 
     try {
-      if (mode === 'login') {
-        await login(username, password)
+      if (challengeId) {
+        await verifyCode(challengeId, code)
+      } else if (mode === 'login') {
+        const result = await login(username, password)
+        if ('twoFactor' in result) {
+          setChallengeId(result.challengeId)
+          return
+        }
       } else {
         await register(username, password)
       }
       navigate('/')
     } catch (err: any) {
+      const codeErr = err.response?.data?.code
+      if (challengeId && (codeErr === 'CODE_EXPIRED' || codeErr === 'TOO_MANY_ATTEMPTS')) {
+        setChallengeId(null)
+        setCode('')
+      }
       setError(err.response?.data?.message ?? 'Erro ao conectar. Tente novamente.')
     } finally {
       setLoading(false)
@@ -56,6 +69,26 @@ export default function LoginPage() {
             </div>
           )}
 
+          {challengeId ? (
+            <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+              <p className="text-sm text-gray-600">Enviamos um código de 6 dígitos para o seu Telegram. Ele vale por 5 minutos.</p>
+              <div>
+                <label htmlFor="code" className="mb-1 block text-sm font-medium text-gray-700">Código</label>
+                <input id="code" inputMode="numeric" autoComplete="one-time-code" value={code} autoFocus
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required minLength={6} maxLength={6}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3 py-2.5 text-center text-lg tracking-[0.4em] focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 transition"
+                  placeholder="000000" />
+              </div>
+              <button type="submit" disabled={loading || code.length !== 6}
+                className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50 shadow-md shadow-primary/25 transition active:scale-[0.98]">
+                {loading ? 'Aguarde...' : 'Confirmar'}
+              </button>
+              <button type="button" onClick={() => { setChallengeId(null); setCode(''); setError('') }}
+                className="w-full text-sm text-primary hover:underline font-medium">
+                Voltar
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>
               <label htmlFor="username" className="mb-1 block text-sm font-medium text-gray-700">Usuário</label>
@@ -67,7 +100,7 @@ export default function LoginPage() {
             <div>
               <label htmlFor="password" className="mb-1 block text-sm font-medium text-gray-700">Senha</label>
               <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={4}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'register' ? 8 : 1}
                 className="w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3 py-2.5 text-sm focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 transition"
                 placeholder="Sua senha" />
             </div>
@@ -75,9 +108,11 @@ export default function LoginPage() {
               className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50 shadow-md shadow-primary/25 transition active:scale-[0.98]">
               {loading ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta'}
             </button>
+            {mode === 'register' && <p className="text-xs text-gray-400">A senha precisa ter pelo menos 8 caracteres.</p>}
           </form>
+          )}
 
-          <div className="mt-4 text-center">
+          {!challengeId && <div className="mt-4 text-center">
             {mode === 'login' ? (
               <button onClick={() => { setMode('register'); setError('') }}
                 className="text-sm text-primary hover:underline font-medium">
@@ -89,7 +124,7 @@ export default function LoginPage() {
                 Já tem conta? Entrar
               </button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </div>

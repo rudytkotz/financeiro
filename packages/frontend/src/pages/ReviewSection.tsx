@@ -8,6 +8,7 @@ import { useAccounts } from '@/hooks/useAccounts'
 import { suggestRuleText } from '@/lib/rules'
 import { toast } from '@/lib/toast'
 import { cn, outflowAmount } from '@/lib/utils'
+import { CategoryOptions } from '@/lib/categories'
 
 function formatCurrency(cents: number) {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -116,7 +117,7 @@ export default function ReviewSection() {
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <select value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)} className={selectCls} aria-label="Categoria para os selecionados">
                   <option value="">Manter categoria</option>
-                  {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  <CategoryOptions categories={categories} />
                 </select>
                 <button onClick={() => void bulkApply()} disabled={review.isPending}
                   className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
@@ -144,7 +145,7 @@ export default function ReviewSection() {
                   <span className={cn('whitespace-nowrap text-sm font-bold', income ? 'text-emerald-600' : 'text-gray-900')}>{formatCurrency(Math.abs(t.amount))}</span>
                   <select value={t.categoryId ?? ''} onChange={(e) => void setCategory(t, e.target.value)} className={selectCls} aria-label="Categoria">
                     <option value="">Sem categoria</option>
-                    {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    <CategoryOptions categories={categories} />
                   </select>
                   <select value={t.dependentId ?? ''} aria-label="Dependente"
                     onChange={(e) => void review.mutateAsync({ ids: [t.id], dependentId: e.target.value || null })}

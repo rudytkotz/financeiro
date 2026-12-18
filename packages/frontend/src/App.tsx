@@ -10,9 +10,11 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
 const AccountsPage = lazy(() => import('./pages/AccountsPage'))
 const GoalsPage = lazy(() => import('./pages/GoalsPage'))
+const DebtsPage = lazy(() => import('./pages/DebtsPage'))
 const InvestmentsPage = lazy(() => import('./pages/InvestmentsPage'))
 const ReportsPage = lazy(() => import('./pages/ReportsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -57,6 +59,10 @@ function App() {
           element={<Suspense fallback={<PageLoader />}><GoalsPage /></Suspense>}
         />
         <Route
+          path="/debts"
+          element={<Suspense fallback={<PageLoader />}><DebtsPage /></Suspense>}
+        />
+        <Route
           path="/investments"
           element={<Suspense fallback={<PageLoader />}><InvestmentsPage /></Suspense>}
         />
@@ -65,6 +71,7 @@ function App() {
           element={<Suspense fallback={<PageLoader />}><ReportsPage /></Suspense>}
         />
         {/* Dependentes agora vive dentro de Transações (aba) */}
+        <Route path="/settings" element={<Suspense fallback={<PageLoader />}><SettingsPage /></Suspense>} />
         <Route path="/dependents" element={<Navigate to="/transactions" replace state={{ tab: 'dependents' }} />} />
         {/* Rotas antigas agora vivem dentro de Transações (abas) */}
         <Route path="/import" element={<Navigate to="/transactions" replace state={{ tab: 'import' }} />} />

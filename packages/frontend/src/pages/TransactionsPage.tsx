@@ -35,6 +35,7 @@ import ReviewSection from './ReviewSection'
 import RulesSection from './RulesSection'
 import { useReviewCount, usePayTransaction, useUnpayTransaction } from '@/hooks/useBills'
 import { cn, outflowAmount } from '@/lib/utils'
+import { CategoryOptions } from '@/lib/categories'
 
 // ---------------------------------------------------------------------------
 const PAYMENT_METHODS = [
@@ -123,7 +124,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   // Transferências (kind 'transfer') não entram na lista de despesas/receitas —
   // elas apenas movem dinheiro entre contas e têm sua própria visão.
   const rawTransactions = useMemo(
-    () => (transactionsData?.transactions ?? []).filter((t) => (t as { kind?: string }).kind !== 'transfer'),
+    () => (transactionsData?.transactions ?? []).filter((t) => !['transfer', 'ajuste'].includes((t as { kind?: string }).kind ?? '')),
     [transactionsData],
   )
   const { data: categories } = useCategories()
@@ -509,7 +510,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
               <label className="mb-1 block text-[10px] font-semibold text-gray-400 uppercase">Categoria</label>
               <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary">
                 <option value="">Todas</option>
-                {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <CategoryOptions categories={categories} />
               </select>
             </div>
             <div>
@@ -778,7 +779,7 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
         <select value={t.categoryId ?? ''} onChange={(e) => onCat(t.id, e.target.value, t.categoryId ?? '')}
           className="cell-select w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:opacity-50">
           <option value="">Sem categoria</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <CategoryOptions categories={cats} />
         </select>
       </td>
       <td className="px-4 py-3"><DependentSelector transactionId={t.id} currentDependentId={t.dependentId} dependents={deps} className="cell-select w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-gray-600 transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:opacity-50" /></td>
@@ -886,7 +887,7 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
         <select value={t.categoryId ?? ''} onChange={(e) => onCat(t.id, e.target.value, t.categoryId ?? '')}
           className="flex-shrink-0 rounded-lg border border-gray-100 bg-gray-50 px-2 py-1.5 text-[11px] font-medium text-gray-600 focus:outline-none focus:ring-1 focus:ring-primary">
           <option value="">Sem categoria</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <CategoryOptions categories={cats} />
         </select>
         <select value={(t as any).paymentMethod || 'credito'} onChange={(e) => onPm(t.id, e.target.value)}
           className={`flex-shrink-0 rounded-lg border ${pm.border} ${pm.bg} px-2 py-1.5 text-[11px] font-bold ${pm.color} focus:outline-none focus:ring-1 focus:ring-primary`}>

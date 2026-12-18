@@ -10,7 +10,7 @@ function createFile(name: string, size: number, type = 'text/csv'): File {
 describe('FileUpload', () => {
   it('renders upload area with instructions', () => {
     render(<FileUpload onFileAccepted={vi.fn()} onError={vi.fn()} />)
-    expect(screen.getByText(/Clique ou arraste um arquivo CSV ou Excel aqui/)).toBeInTheDocument()
+    expect(screen.getByText(/Clique ou arraste um arquivo CSV, Excel ou OFX aqui/)).toBeInTheDocument()
     expect(screen.getByText(/Tamanho máximo: 10 MB/)).toBeInTheDocument()
   })
 
@@ -39,7 +39,7 @@ describe('FileUpload', () => {
 
     fireEvent.change(input, { target: { files: [file] } })
 
-    expect(onError).toHaveBeenCalledWith('Formato inválido. Por favor, envie um arquivo CSV ou Excel.')
+    expect(onError).toHaveBeenCalledWith('Formato inválido. Envie um arquivo CSV, Excel ou OFX.')
     expect(onFileAccepted).not.toHaveBeenCalled()
     expect(screen.queryByTestId('file-name')).not.toBeInTheDocument()
   })

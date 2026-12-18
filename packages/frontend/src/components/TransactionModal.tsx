@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo } from 'react'
 import type { Transaction, Category, Dependent, Account } from '@financeiro/shared'
 import { ArrowDownCircle, ArrowUpCircle, CreditCard, Smartphone, Wallet, Banknote, TrendingUp, TrendingDown, Paperclip, X as XIcon, Tag, Sparkles } from 'lucide-react'
 import { fetchRuleMatch } from '@/hooks/useBills'
+import { CategoryOptions } from '@/lib/categories'
 
 function todayLocalISO(): string {
   const d = new Date()
@@ -442,9 +443,7 @@ export default function TransactionModal({
               }`}
             >
               <option value="">Selecione...</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>{cat.name}</option>
-              ))}
+              <CategoryOptions categories={categories} kind={kind} include={categoryId} />
             </select>
             {errors.categoryId && <p className="mt-1 text-xs text-red-600">{errors.categoryId}</p>}
           </div>

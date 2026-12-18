@@ -30,6 +30,7 @@ import RvTransactionsModal from '@/components/investments/RvTransactionsModal'
 import DividendModal from '@/components/investments/DividendModal'
 import TargetsModal from '@/components/investments/TargetsModal'
 import TaxReportModal from '@/components/investments/TaxReportModal'
+import PriceAlertsPanel from '@/components/investments/PriceAlertsPanel'
 import type { Investment } from '@financeiro/shared'
 
 function fmt(cents: number): string {
@@ -497,6 +498,7 @@ export default function InvestmentsPage() {
 
       {tab === 'rv' && (
         <div className="space-y-4">
+          {activeRv.length > 0 && <PriceAlertsPanel positions={activeRv} />}
           {/* Filtro por classe — só mostra os presentes */}
           {activeRv.length > 0 && presentClasses.length > 1 && (
             <div className="flex flex-wrap gap-2">
@@ -731,7 +733,13 @@ function RfTable({ positions, loading, onEdit, onDelete, accountNameById, onAdd 
                 </td>
                 <td className="px-4 py-3 text-gray-600">{rateLabel}</td>
                 <td className="px-4 py-3 text-right text-gray-600">{fmt(pos.investedAmount)}</td>
-                <td className="px-4 py-3 text-right font-semibold text-gray-800">{fmt(pos.currentValue)}</td>
+                <td className="px-4 py-3 text-right">
+                  <div className="font-semibold text-gray-800">{fmt(pos.currentValue)}</div>
+                  <div className={`text-[10px] ${pos.priceSource === 'tesouro' ? 'text-emerald-600' : 'text-gray-400'}`}
+                    title={pos.priceSource === 'tesouro' ? 'Preço oficial do Tesouro Direto (marcação a mercado)' : 'Estimado pela taxa contratada'}>
+                    {pos.priceSource === 'tesouro' ? `Tesouro · ${pos.priceDate?.split('-').reverse().slice(0, 2).join('/') ?? ''}` : 'estimado'}
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-right">
                   <div className={pos.profitLoss >= 0 ? 'text-emerald-600' : 'text-red-600'}>
                     <div className="font-semibold">{fmt(pos.profitLoss)}</div>

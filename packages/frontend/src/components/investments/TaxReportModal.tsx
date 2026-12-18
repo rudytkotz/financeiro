@@ -51,8 +51,9 @@ export default function TaxReportModal({ open, onClose }: { open: boolean; onClo
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">
           <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
           <span>
-            Estimativa de apoio baseada em swing trade. Não considera day trade, compensação de prejuízo
-            entre meses, nem eventos corporativos. Confira sempre com seu contador antes de emitir DARF.
+            Estimativa de apoio baseada em swing trade (não considera day trade). O prejuízo de meses
+            anteriores é abatido do lucro tributável: ações, ETFs e BDRs entre si, FIIs separados.
+            Desdobramentos e bonificações entram no preço médio. Confira com seu contador antes de emitir DARF.
           </span>
         </div>
 
@@ -80,13 +81,14 @@ export default function TaxReportModal({ open, onClose }: { open: boolean; onClo
 
             {/* Tabela por mês */}
             <div className="overflow-x-auto rounded-xl border border-gray-100">
-              <table className="w-full text-sm min-w-[560px]">
+              <table className="w-full text-sm min-w-[660px]">
                 <thead className="bg-gray-50/60 border-b border-gray-100">
                   <tr className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
                     <th className="px-3 py-2 text-left">Mês</th>
                     <th className="px-3 py-2 text-left">Classe</th>
                     <th className="px-3 py-2 text-right">Vendas</th>
                     <th className="px-3 py-2 text-right">Lucro</th>
+                    <th className="px-3 py-2 text-right">Prejuízo abatido</th>
                     <th className="px-3 py-2 text-center">Situação</th>
                     <th className="px-3 py-2 text-right">Imposto</th>
                   </tr>
@@ -98,6 +100,7 @@ export default function TaxReportModal({ open, onClose }: { open: boolean; onClo
                       <td className="px-3 py-2 text-gray-600">{CLASS_LABELS[row.assetClass] ?? row.assetClass}</td>
                       <td className="px-3 py-2 text-right text-gray-500">{fmt(row.salesTotal)}</td>
                       <td className={`px-3 py-2 text-right font-medium ${row.profit >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmt(row.profit)}</td>
+                      <td className="px-3 py-2 text-right text-gray-500">{row.lossUsed > 0 ? fmt(-row.lossUsed) : '—'}</td>
                       <td className="px-3 py-2 text-center">
                         {row.exempt ? (
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-600">isento</span>
@@ -113,6 +116,15 @@ export default function TaxReportModal({ open, onClose }: { open: boolean; onClo
                 </tbody>
               </table>
             </div>
+            {(report.carryForward.comum > 0 || report.carryForward.fii > 0) && (
+              <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                Prejuízo a compensar no fim de {year}:{' '}
+                {report.carryForward.comum > 0 && <b>{fmt(report.carryForward.comum)} em ações/ETF/BDR</b>}
+                {report.carryForward.comum > 0 && report.carryForward.fii > 0 && ' e '}
+                {report.carryForward.fii > 0 && <b>{fmt(report.carryForward.fii)} em FII</b>}.
+                Declare na ficha de Renda Variável para usar nos próximos anos.
+              </p>
+            )}
           </>
         )}
       </div>

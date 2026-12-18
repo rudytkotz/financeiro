@@ -80,7 +80,7 @@ export default function DashboardPage() {
   const hasNoData =
     dashboard &&
     dashboard.totalExpenses === 0 &&
-    incomeAmount === 0
+    transactionIncome === 0
 
   return (
     <div className="space-y-6">
@@ -115,7 +115,7 @@ export default function DashboardPage() {
       {hasNoData && !isLoading && !isError && (
         <div className="rounded-xl border border-dashed border-gray-200 bg-white px-6 py-8 text-center">
           <p className="text-sm font-semibold text-gray-700">Nada lançado neste mês ainda</p>
-          <p className="mt-1 text-xs text-gray-500">Comece lançando um gasto, importando uma fatura ou informando sua renda no cartão "Renda".</p>
+          <p className="mt-1 text-xs text-gray-500">Comece lançando um gasto, importando uma fatura ou informando sua renda mensal no cartão "Receitas".</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Link to="/transactions" className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">Lançar transação</Link>
             <Link to="/import" className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Importar fatura</Link>
@@ -159,9 +159,9 @@ export default function DashboardPage() {
               <p className={`mt-2 sm:mt-3 text-lg sm:text-2xl font-bold ${balance >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                 {formatCurrency(balance)}
               </p>
-              {incomeAmount > 0 && (
+              {transactionIncome > 0 && (
                 <p className="mt-1 text-xs text-gray-400">
-                  {Math.round((dashboard.totalExpenses / incomeAmount) * 100)}% da renda
+                  Gastou {Math.round((dashboard.totalExpenses / transactionIncome) * 100)}% das receitas
                 </p>
               )}
             </div>
@@ -489,23 +489,22 @@ function InvestmentsOverview({ portfolio }: { portfolio?: PortfolioSummary }) {
 // ---------------------------------------------------------------------------
 
 function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: number; transactionIncome: number; month: string }) {
-  const [display, setDisplay] = useState(() => (incomeAmount / 100).toFixed(2).replace('.', ','))
+  const [editing, setEditing] = useState(false)
+  const [display, setDisplay] = useState('')
   const setIncomeMutation = useSetIncome()
 
-  // Sync display when prop changes (month navigation)
-  const [prevAmount, setPrevAmount] = useState(incomeAmount)
-  if (incomeAmount !== prevAmount) {
-    setPrevAmount(incomeAmount)
-    setDisplay((incomeAmount / 100).toFixed(2).replace('.', ','))
+  const startEdit = () => {
+    setDisplay(incomeAmount > 0 ? (incomeAmount / 100).toFixed(2).replace('.', ',') : '')
+    setEditing(true)
   }
 
   const handleSave = () => {
+    setEditing(false)
     const cleaned = display.replace(/\s/g, '').replace('R$', '').replace(/\./g, '').replace(',', '.')
     const num = Number(cleaned)
-    if (isNaN(num) || num < 0) return
+    if (isNaN(num) || num <= 0) return
     const cents = Math.round(num * 100)
     if (cents === incomeAmount) return
-    if (cents === 0) return // mantém zero se limpar
     setIncomeMutation.mutate({ month, payload: { amount: cents } })
   }
 
@@ -515,26 +514,30 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
         <div className="rounded-lg bg-green-100 p-2">
           <TrendingUp className="h-5 w-5 text-green-600" />
         </div>
-        <span className="text-sm font-medium text-gray-500">Renda</span>
+        <span className="text-sm font-medium text-gray-500">Receitas</span>
       </div>
-      <div className="mt-3 flex items-baseline gap-1">
-        <span className="text-sm text-gray-400">R$</span>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={display}
-          onChange={(e) => setDisplay(e.target.value)}
-          onBlur={handleSave}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          className="w-full text-lg sm:text-2xl font-bold text-gray-900 border-b border-transparent bg-transparent focus:border-green-500 focus:outline-none transition hover:border-gray-300"
-          aria-label="Valor da renda"
-        />
-      </div>
-      <p className="mt-1 text-[10px] text-gray-400">Renda fixa — clique para editar</p>
-      {transactionIncome > 0 && (
-        <p className="mt-1 text-xs text-emerald-600">
-          + {formatCurrency(transactionIncome)} em receitas lançadas
-        </p>
+      <p className="mt-2 sm:mt-3 text-lg sm:text-2xl font-bold text-gray-900">{formatCurrency(transactionIncome)}</p>
+      {editing ? (
+        <div className="mt-1 flex items-center gap-1">
+          <span className="text-[11px] text-gray-500">Renda mensal R$</span>
+          <input
+            autoFocus
+            type="text"
+            inputMode="decimal"
+            value={display}
+            onChange={(e) => setDisplay(e.target.value)}
+            onBlur={handleSave}
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(false) }}
+            className="w-24 rounded border border-emerald-300 px-1.5 py-0.5 text-xs focus:outline-none"
+            aria-label="Valor da renda mensal"
+          />
+        </div>
+      ) : (
+        <button onClick={startEdit} className="mt-1 text-left text-[11px] text-gray-400 hover:text-emerald-600">
+          {incomeAmount > 0
+            ? <>Renda mensal: {formatCurrency(incomeAmount)} · editar</>
+            : <>Informar renda mensal</>}
+        </button>
       )}
     </div>
   )
@@ -605,10 +608,11 @@ function TelegramTip() {
 // ---------------------------------------------------------------------------
 
 function CategoryBars({ items, colorFor, onSelect }: {
-  items: { categoryId: string | null; categoryName: string; amount: number; percentage: number }[]
+  items: { categoryId: string | null; categoryName: string; amount: number; percentage: number; children?: { categoryId: string; categoryName: string; amount: number }[] }[]
   colorFor: (categoryId: string | null, index: number) => string
   onSelect: (categoryId: string) => void
 }) {
+  const [open, setOpen] = useState<string | null>(null)
   const sorted = [...items].sort((a, b) => b.amount - a.amount)
   const max = sorted[0]?.amount ?? 0
   return (
@@ -634,6 +638,28 @@ function CategoryBars({ items, colorFor, onSelect }: {
               <div className="h-full rounded-full" style={{ width: `${max > 0 ? (c.amount / max) * 100 : 0}%`, background: colorFor(c.categoryId, i) }} />
             </div>
           </button>
+          {c.children && c.children.length > 0 && (
+            <div className="pl-6">
+              <button
+                onClick={() => setOpen(open === c.categoryId ? null : c.categoryId)}
+                className="text-[11px] text-gray-400 hover:text-primary"
+              >
+                {open === c.categoryId ? 'Ocultar subcategorias' : `Ver ${c.children.length} subcategoria(s)`}
+              </button>
+              {open === c.categoryId && (
+                <ul className="mt-1 space-y-0.5">
+                  {c.children.map((ch) => (
+                    <li key={ch.categoryId}>
+                      <button onClick={() => onSelect(ch.categoryId)} className="flex w-full items-center justify-between rounded px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50">
+                        <span>↳ {ch.categoryName}</span>
+                        <span className="font-medium text-gray-800">{formatCurrency(ch.amount)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>

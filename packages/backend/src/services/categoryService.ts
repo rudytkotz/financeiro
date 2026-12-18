@@ -9,7 +9,7 @@ export type { ServiceError }
 // ---------------------------------------------------------------------------
 // Default category names seeded for every new user
 // ---------------------------------------------------------------------------
-const DEFAULT_CATEGORIES: Array<{ name: string; color: string }> = [
+const DEFAULT_CATEGORIES: Array<{ name: string; color: string; kind?: 'despesa' | 'receita' }> = [
   { name: 'Alimentação',           color: '#f97316' },
   { name: 'Assinaturas e serviços', color: '#6366f1' },
   { name: 'Bares e restaurantes',  color: '#f43f5e' },
@@ -28,6 +28,11 @@ const DEFAULT_CATEGORIES: Array<{ name: string; color: string }> = [
   { name: 'Trabalho',              color: '#3b82f6' },
   { name: 'Transporte',            color: '#64748b' },
   { name: 'Viagem',                color: '#eab308' },
+  // Receitas
+  { name: 'Salário',               color: '#16a34a', kind: 'receita' },
+  { name: 'Rendimentos',           color: '#0d9488', kind: 'receita' },
+  { name: 'Freelance',             color: '#2563eb', kind: 'receita' },
+  { name: 'Outras receitas',       color: '#65a30d', kind: 'receita' },
 ]
 
 // Set of canonical default names for sync comparison (lowercase)
@@ -38,7 +43,7 @@ const DEFAULT_NAMES_SET = new Set(DEFAULT_CATEGORIES.map((c) => c.name.toLowerCa
  */
 async function seedCategoriesForUser(userId: string): Promise<void> {
   await db.insert(categories).values(
-    DEFAULT_CATEGORIES.map(({ name, color }) => ({ name, color, isDefault: true, userId }))
+    DEFAULT_CATEGORIES.map(({ name, color, kind }) => ({ name, color, kind: kind ?? 'despesa', isDefault: true, userId }))
   )
 }
 
@@ -67,7 +72,7 @@ async function syncDefaultCategories(userId: string, existing: Category[]): Prom
   const missing = DEFAULT_CATEGORIES.filter((c) => !existingNames.has(c.name.toLowerCase()))
   if (missing.length > 0) {
     await db.insert(categories).values(
-      missing.map(({ name, color }) => ({ name, color, isDefault: true, userId }))
+      missing.map(({ name, color, kind }) => ({ name, color, kind: kind ?? 'despesa', isDefault: true, userId }))
     )
   }
 }
@@ -106,7 +111,37 @@ export async function listCategories(userId: string): Promise<Category[]> {
   return existing
 }
 
-export async function createCategory(name: string, userId: string, color?: string | null): Promise<Category> {
+export interface CategoryOptions {
+  kind?: 'despesa' | 'receita'
+  parentId?: string | null
+}
+
+/**
+ * Valida a categoria mãe: precisa ser do usuário, de primeiro nível (só há um
+ * nível de subcategoria) e não pode ser a própria categoria. Devolve o tipo
+ * dela, que a subcategoria herda.
+ */
+async function validateParent(parentId: string, userId: string, selfId?: string): Promise<'despesa' | 'receita'> {
+  if (selfId && parentId === selfId) throw makeError(422, 'VALIDATION_ERROR', 'Uma categoria não pode ser subcategoria dela mesma.')
+  const [parent] = await db
+    .select()
+    .from(categories)
+    .where(and(eq(categories.id, parentId), eq(categories.userId, userId)))
+    .limit(1)
+  if (!parent) throw makeError(404, 'NOT_FOUND', 'Categoria mãe não encontrada.')
+  if (parent.parentId) throw makeError(422, 'VALIDATION_ERROR', 'A categoria mãe já é uma subcategoria. Só existe um nível.')
+  if (selfId) {
+    const [child] = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.parentId, selfId), eq(categories.userId, userId)))
+      .limit(1)
+    if (child) throw makeError(422, 'VALIDATION_ERROR', 'Esta categoria tem subcategorias e não pode virar subcategoria.')
+  }
+  return parent.kind === 'receita' ? 'receita' : 'despesa'
+}
+
+export async function createCategory(name: string, userId: string, color?: string | null, opts: CategoryOptions = {}): Promise<Category> {
   const trimmed = name?.trim() ?? ''
   if (!trimmed) throw makeError(422, 'VALIDATION_ERROR', 'O nome da categoria é obrigatório.')
   if (trimmed.length > 50) throw makeError(422, 'VALIDATION_ERROR', 'O nome da categoria deve ter no máximo 50 caracteres.')
@@ -125,13 +160,20 @@ export async function createCategory(name: string, userId: string, color?: strin
 
   const [created] = await db
     .insert(categories)
-    .values({ name: trimmed, color: color ?? null, isDefault: false, userId })
+    .values({
+      name: trimmed,
+      color: color ?? null,
+      isDefault: false,
+      kind: opts.parentId ? await validateParent(opts.parentId, userId) : (opts.kind ?? 'despesa'),
+      parentId: opts.parentId ?? null,
+      userId,
+    })
     .returning()
 
   return created
 }
 
-export async function renameCategory(id: string, name: string, userId: string, color?: string | null): Promise<Category> {
+export async function renameCategory(id: string, name: string, userId: string, color?: string | null, opts: CategoryOptions = {}): Promise<Category> {
   const trimmed = name?.trim() ?? ''
   if (!trimmed) throw makeError(422, 'VALIDATION_ERROR', 'O nome da categoria é obrigatório.')
   if (trimmed.length > 50) throw makeError(422, 'VALIDATION_ERROR', 'O nome da categoria deve ter no máximo 50 caracteres.')
@@ -163,6 +205,15 @@ export async function renameCategory(id: string, name: string, userId: string, c
 
   const updateValues: Record<string, unknown> = { name: trimmed }
   if (color !== undefined) updateValues.color = color
+  if (opts.parentId !== undefined) {
+    updateValues.parentId = opts.parentId
+    if (opts.parentId) updateValues.kind = await validateParent(opts.parentId, userId, id)
+  }
+  if (opts.kind && !updateValues.kind) {
+    updateValues.kind = opts.kind
+    // Subcategorias acompanham o tipo da mãe
+    await db.update(categories).set({ kind: opts.kind }).where(and(eq(categories.parentId, id), eq(categories.userId, userId)))
+  }
 
   const [updated] = await db
     .update(categories)

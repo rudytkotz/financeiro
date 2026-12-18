@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import {
   useAccounts, useCreateAccount, useUpdateAccount, useDeleteAccount, useAccountsSummary, useAccountsOverview,
 } from '@/hooks/useAccounts'
@@ -473,6 +476,8 @@ function AccountCard({ account, archivedView, linkedCards, parentAccount, ownerN
         </p>
       )}
 
+      {account.type !== 'cartao' && !archivedView && <ReconcileControl account={account} />}
+
       {/* Investimentos vinculados a esta conta */}
       {summary && (summary.investedCurrent > 0 || summary.investmentCount > 0) && (
         <div className="mt-2 flex items-center justify-between rounded-lg bg-amber-50 px-2.5 py-1.5">
@@ -521,6 +526,56 @@ function AccountCard({ account, archivedView, linkedCards, parentAccount, ownerN
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+// ===========================================================================
+// CONFERIR SALDO COM O BANCO (cria lançamento de ajuste)
+// ===========================================================================
+function ReconcileControl({ account }: { account: Account }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  const reconcile = useMutation<{ adjustment: number }, Error, number>({
+    mutationFn: async (balance) => (await api.post(`/api/accounts/${account.id}/reconcile`, { balance })).data,
+    onSuccess: (r) => {
+      setOpen(false)
+      for (const key of ['accounts', 'transactions', 'analytics', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] })
+      toast.success(r.adjustment === 0 ? 'Saldo conferido, estava certo' : `Ajuste de ${formatCurrency(r.adjustment)} lançado`)
+    },
+  })
+
+  function save() {
+    const cleaned = value.replace(/\s/g, '').replace('R$', '').replace(/\./g, '').replace(',', '.')
+    const n = Number(cleaned)
+    if (cleaned === '' || isNaN(n)) return
+    reconcile.mutate(Math.round(n * 100))
+  }
+
+  const checked = account.reconciledAt ? account.reconciledAt.split('-').reverse().join('/') : null
+  if (!open) {
+    return (
+      <button
+        onClick={() => { setValue((account.currentBalance / 100).toFixed(2).replace('.', ',')); setOpen(true) }}
+        className="mt-1 self-start text-[10px] text-gray-400 hover:text-primary"
+        title="Informe o saldo que aparece no banco para acertar diferenças"
+      >
+        {checked ? `Conferido em ${checked} · conferir de novo` : 'Conferir saldo com o banco'}
+      </button>
+    )
+  }
+  return (
+    <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-gray-50 p-2">
+      <span className="text-[11px] text-gray-500">Saldo no banco R$</span>
+      <input
+        autoFocus value={value} inputMode="decimal"
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setOpen(false) }}
+        className="w-24 rounded border border-primary/40 px-1.5 py-0.5 text-xs focus:outline-none"
+      />
+      <button onClick={save} disabled={reconcile.isPending} className="rounded bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground disabled:opacity-50">Ajustar</button>
+      <button onClick={() => setOpen(false)} className="text-[11px] text-gray-400 hover:text-gray-600">Cancelar</button>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { listPriceAlerts, createPriceAlert } from './priceAlertService.js'
 import * as TelegramBotModule from 'node-telegram-bot-api'
 // Handle both default and named exports (CJS/ESM interop)
 const TelegramBot = (TelegramBotModule as any).default ?? TelegramBotModule
@@ -5,7 +6,7 @@ import { eq, and, sql, isNull, desc } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
 import { todayISO, currentMonthISO } from '../lib/dates.js'
-import { users, telegramLinks, transactions, dependents, accounts, categories } from '../db/schema.js'
+import { users, telegramLinks, transactions, dependents, accounts, categories, investments } from '../db/schema.js'
 import { parseMessage, findCategoryByHint } from '../lib/telegramParser.js'
 import { normalizeText } from '../lib/text.js'
 import { loadRuleMatcher } from './ruleService.js'
@@ -13,6 +14,7 @@ import { createTransaction, listBills } from './transactionService.js'
 import { listAccounts } from './accountService.js'
 import { getCardUsage, listInvoices } from './invoiceService.js'
 import { getAlerts, formatAlertsMessage } from './alertService.js'
+import { buildDailyDigest } from './notificationService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
 
 // Referência ao bot em nível de módulo para permitir envio proativo de alertas
@@ -127,6 +129,8 @@ const HELP_TEXT =
   `• /mes — resumo do mês\n` +
   `• /contas — contas a pagar\n` +
   `• /alertas — alertas financeiros\n` +
+  `• /notificacoes — alertas automáticos e resumos\n` +
+  `• /preco PETR4 > 40 — avisa quando o ativo passar do preço (use < para queda)\n` +
   `• /desfazer — apaga o último lançamento feito aqui\n\n` +
   `*Conta:* /vincular usuario senha · /desvincular · /status · /novasenha novaSenha`
 
@@ -209,14 +213,15 @@ export function startTelegramBot() {
       return
     }
 
-    if (newPassword.length < 4 || newPassword.length > 100) {
-      void safeSend(bot, msg.chat.id, '❌ A senha deve ter entre 4 e 100 caracteres.')
+    if (newPassword.length < 8 || newPassword.length > 100) {
+      void safeSend(bot, msg.chat.id, '❌ A senha deve ter entre 8 e 100 caracteres.')
       return
     }
 
     try {
       const passwordHash = await bcrypt.hash(newPassword, 10)
-      await db.update(users).set({ passwordHash }).where(eq(users.id, link.userId))
+      // Troca a senha e desconecta os aparelhos com a senha antiga
+      await db.update(users).set({ passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, link.userId))
       void safeSend(bot, msg.chat.id, '✅ Senha redefinida com sucesso! Use a nova senha para entrar no app.')
       // Apaga a mensagem com a senha, por segurança (se o bot tiver permissão)
       try { await bot.deleteMessage(msg.chat.id, msg.message_id) } catch { /* sem permissão: ignora */ }
@@ -272,6 +277,33 @@ export function startTelegramBot() {
       console.error('Telegram /alertas error:', err)
       void safeSend(bot, msg.chat.id, '❌ Erro ao buscar alertas. Tente novamente.')
     }
+  })
+
+  // /notificacoes — liga/desliga alertas diários, resumo semanal e mensal
+  bot.onText(/^\/notifica[cç](?:o|õ)es\b(.*)/i, async (msg: any, match: RegExpExecArray | null) => {
+    const chatId = String(msg.chat.id)
+    const [link] = await db.select().from(telegramLinks).where(eq(telegramLinks.chatId, chatId)).limit(1)
+    if (!link) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    const args = normalizeText(match?.[1] ?? '').split(' ').filter(Boolean)
+    const FIELDS: Record<string, 'notifyDaily' | 'notifyWeekly' | 'notifyMonthly'> = {
+      diario: 'notifyDaily', diarios: 'notifyDaily', alertas: 'notifyDaily',
+      semanal: 'notifyWeekly', semana: 'notifyWeekly',
+      mensal: 'notifyMonthly', mes: 'notifyMonthly',
+    }
+    if (args.length >= 2 && FIELDS[args[0]] && ['on', 'off', 'liga', 'desliga', 'sim', 'nao'].includes(args[1])) {
+      const value = ['on', 'liga', 'sim'].includes(args[1])
+      await db.update(telegramLinks).set({ [FIELDS[args[0]]]: value }).where(eq(telegramLinks.chatId, chatId))
+      ;(link as any)[FIELDS[args[0]]] = value
+    }
+    const st = (v: boolean) => (v ? '✅ ligado' : '⛔ desligado')
+    void safeSend(bot, msg.chat.id, [
+      '🔔 *Notificações automáticas*',
+      `• Alertas diários (8h): ${st(link.notifyDaily)}`,
+      `• Resumo semanal (domingo, 8h): ${st(link.notifyWeekly)}`,
+      `• Fechamento do mês (dia 1, 8h): ${st(link.notifyMonthly)}`,
+      '',
+      'Para mudar: `/notificacoes diario off`, `/notificacoes semanal on`, `/notificacoes mensal off`',
+    ].join('\n'), { parse_mode: 'Markdown' })
   })
 
   // /saldo — saldo atual e previsto das contas
@@ -421,6 +453,38 @@ export function startTelegramBot() {
     } catch (err) {
       console.error('Telegram /desfazer error:', err)
       void safeSend(bot, msg.chat.id, '❌ Erro ao desfazer.')
+    }
+  })
+
+  // /preco TICKER > valor | < valor — cria alerta de preço; sem argumentos, lista
+  bot.onText(/^\/preco\b(.*)$/i, async (msg: any, match: RegExpExecArray | null) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    const args = (match?.[1] ?? '').trim()
+    try {
+      if (!args) {
+        const list = (await listPriceAlerts(userId)).filter((a) => a.active)
+        if (list.length === 0) return void safeSend(bot, msg.chat.id, 'Nenhum alerta de preço ativo. Exemplo: /preco PETR4 > 40')
+        const lines = list.map((a) => `• ${a.ticker} ${a.direction === 'acima' ? '≥' : '≤'} ${brl(a.targetPrice)}${a.currentPrice ? ` (agora ${brl(a.currentPrice)})` : ''}`)
+        return void safeSend(bot, msg.chat.id, `*Alertas de preço*\n${lines.join('\n')}`)
+      }
+      const m = /^([A-Za-z0-9.-]+)\s*([<>])\s*R?\$?\s*([\d.,]+)$/.exec(args)
+      if (!m) return void safeSend(bot, msg.chat.id, 'Use assim: /preco PETR4 > 40 (ou < 30 para queda)')
+      const ticker = m[1].toUpperCase()
+      const target = Math.round(Number(m[3].replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) * 100)
+      if (!target || target <= 0) return void safeSend(bot, msg.chat.id, 'Preço inválido.')
+      const [inv] = await db
+        .select({ id: investments.id })
+        .from(investments)
+        .where(and(eq(investments.userId, userId), eq(investments.type, 'renda_variavel'), sql`upper(${investments.ticker}) = ${ticker}`))
+        .limit(1)
+      if (!inv) return void safeSend(bot, msg.chat.id, `Não achei ${ticker} nos seus investimentos. Cadastre o ativo no app primeiro.`)
+      const direction = m[2] === '>' ? 'acima' : 'abaixo'
+      await createPriceAlert(userId, { investmentId: inv.id, direction, targetPrice: target })
+      void safeSend(bot, msg.chat.id, `🔔 Combinado: aviso quando ${ticker} ficar ${direction} de ${brl(target)}.`)
+    } catch (err) {
+      console.error('Telegram /preco error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao criar o alerta.')
     }
   })
 
@@ -578,30 +642,47 @@ export function startTelegramBot() {
   })
 }
 
-/**
- * Envia os alertas atuais para todos os usuários com chat do Telegram vinculado.
- * Só envia mensagem se houver ao menos um alerta (evita spam diário).
- * Retorna quantos usuários receberam alerta.
- *
- * Pode ser disparado por um agendador externo via `POST /api/alerts/dispatch`.
- */
-export async function dispatchAlertsToAllUsers(): Promise<{ notified: number }> {
-  if (!botInstance) return { notified: 0 }
+export type NotificationKind = 'daily' | 'weekly' | 'monthly'
 
+/**
+ * Envia uma mensagem montada por `build` para cada chat vinculado que aceita
+ * esse tipo de notificação. `build` devolve null quando não há nada a dizer.
+ */
+export async function dispatchToLinked(
+  kind: NotificationKind,
+  build: (userId: string) => Promise<string | null>,
+): Promise<{ notified: number }> {
+  if (!botInstance) return { notified: 0 }
+  const column = kind === 'daily' ? telegramLinks.notifyDaily : kind === 'weekly' ? telegramLinks.notifyWeekly : telegramLinks.notifyMonthly
   const links = await db
     .select({ chatId: telegramLinks.chatId, userId: telegramLinks.userId })
     .from(telegramLinks)
+    .where(eq(column, true))
 
   let notified = 0
   for (const link of links) {
     try {
-      const alerts = await getAlerts(link.userId)
-      if (alerts.length === 0) continue
-      await botInstance.sendMessage(Number(link.chatId), formatAlertsMessage(alerts), { parse_mode: 'Markdown' })
+      const text = await build(link.userId)
+      if (!text) continue
+      await safeSend(botInstance, Number(link.chatId), text, { parse_mode: 'Markdown' })
       notified++
     } catch (err) {
-      console.error('Falha ao enviar alertas para chat', link.chatId, err)
+      console.error(`Falha ao enviar notificação ${kind} para chat`, link.chatId, err)
     }
   }
   return { notified }
+}
+
+/** Alertas do dia para todos os vinculados (também via POST /api/alerts/dispatch). */
+export async function dispatchAlertsToAllUsers(): Promise<{ notified: number }> {
+  return dispatchToLinked('daily', buildDailyDigest)
+}
+
+/** Envia uma mensagem para o Telegram vinculado ao usuário. Devolve false se não houver. */
+export async function sendToUser(userId: string, text: string): Promise<boolean> {
+  if (!botInstance) return false
+  const links = await db.select({ chatId: telegramLinks.chatId }).from(telegramLinks).where(eq(telegramLinks.userId, userId))
+  if (links.length === 0) return false
+  for (const l of links) await safeSend(botInstance, Number(l.chatId), text)
+  return true
 }

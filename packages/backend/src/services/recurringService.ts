@@ -1,4 +1,4 @@
-import { eq, and, gte, isNull, sql, inArray } from 'drizzle-orm'
+import { eq, and, gte, isNull, sql, inArray, or } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { recurringTransactions, transactions, categories, accounts } from '../db/schema.js'
 import { currentMonthISO, todayISO } from '../lib/dates.js'
@@ -120,7 +120,7 @@ export async function updateRecurring(id: string, data: UpdateRecurringData, use
 }
 
 /**
- * Ao editar um modelo, as ocorrências ainda não pagas de hoje em diante
+ * Ao editar um modelo, as ocorrências ainda não pagas (do mês atual em diante)
  * acompanham a mudança (valor, descrição, categoria, conta, dia...). Se o
  * modelo foi pausado ou o período não cobre mais o mês, essas ocorrências
  * pendentes são removidas. O que já foi pago fica como está (histórico).
@@ -136,7 +136,8 @@ async function syncPendingOccurrences(model: RecurringTransaction, userId: strin
         eq(transactions.userId, userId),
         eq(transactions.paid, false),
         isNull(transactions.deletedAt),
-        gte(transactions.date, today),
+        // de hoje em diante, e também as do mês atual ainda não pagas
+        or(gte(transactions.date, today), gte(transactions.referenceMonth, today.slice(0, 7))),
       ),
     )
   if (pending.length === 0) return

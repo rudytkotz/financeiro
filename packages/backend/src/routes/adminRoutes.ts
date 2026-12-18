@@ -1,40 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { eq, sql, and } from 'drizzle-orm'
+import { eq, sql, and, isNull } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
 import {
-  users, transactions, categories, dependents, imports, income, accounts, investments,
-  investmentTransactions, investmentDividends, portfolioSnapshots, allocationTargets,
-  recurringTransactions, budgets, goals, goalContributions, telegramLinks,
+  users, transactions, categories, dependents, imports, income, accounts, recurringTransactions, budgets,
 } from '../db/schema.js'
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
-
-/**
- * Apaga os dados financeiros de um usuário na ordem certa das chaves
- * estrangeiras. Antes, só transações/importações/renda eram apagadas e a
- * exclusão do usuário falhava quando ele tinha contas, investimentos, metas etc.
- */
-async function deleteUserData(tx: Tx, userId: string, opts: { keepSetup: boolean }): Promise<void> {
-  await tx.delete(transactions).where(eq(transactions.userId, userId))
-  await tx.delete(imports).where(eq(imports.userId, userId))
-  await tx.delete(income).where(eq(income.userId, userId))
-  if (opts.keepSetup) return
-  await tx.delete(goalContributions).where(eq(goalContributions.userId, userId))
-  await tx.delete(goals).where(eq(goals.userId, userId))
-  await tx.delete(budgets).where(eq(budgets.userId, userId))
-  await tx.delete(recurringTransactions).where(eq(recurringTransactions.userId, userId))
-  await tx.delete(investmentDividends).where(eq(investmentDividends.userId, userId))
-  await tx.delete(investmentTransactions).where(eq(investmentTransactions.userId, userId))
-  await tx.delete(investments).where(eq(investments.userId, userId))
-  await tx.delete(portfolioSnapshots).where(eq(portfolioSnapshots.userId, userId))
-  await tx.delete(allocationTargets).where(eq(allocationTargets.userId, userId))
-  await tx.delete(telegramLinks).where(eq(telegramLinks.userId, userId))
-  await tx.update(accounts).set({ parentAccountId: null }).where(eq(accounts.userId, userId))
-  await tx.delete(accounts).where(eq(accounts.userId, userId))
-  await tx.delete(categories).where(eq(categories.userId, userId))
-  await tx.delete(dependents).where(eq(dependents.userId, userId))
-}
+import { deleteUserData } from '../services/userDataService.js'
 import { parse } from '../lib/validation.js'
 import { createUserSchema, idParamSchema } from '../lib/schemas.js'
 
@@ -87,11 +59,12 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
       .where(eq(transactions.referenceMonth, month))
       .groupBy(transactions.userId)
 
-    // 3. Renda do mês por userId
+    // 3. Receitas do mês por userId (a renda principal vira receita lançada)
     const incomeByUser = await db
-      .select({ userId: income.userId, amount: income.amount })
-      .from(income)
-      .where(eq(income.month, month))
+      .select({ userId: transactions.userId, amount: sql<string>`COALESCE(SUM(${transactions.amount}), 0)` })
+      .from(transactions)
+      .where(and(eq(transactions.referenceMonth, month), eq(transactions.kind, 'receita'), isNull(transactions.deletedAt)))
+      .groupBy(transactions.userId)
 
     // 4. Top 3 categorias por userId no mês
     const topCategories = await db
@@ -132,7 +105,7 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
 
     // Montar índices para lookup O(1)
     const txMap = new Map(txTotals.map((r) => [r.userId ?? '__legacy__', r]))
-    const incomeMap = new Map(incomeByUser.map((r) => [r.userId ?? '__legacy__', r.amount]))
+    const incomeMap = new Map(incomeByUser.map((r) => [r.userId ?? '__legacy__', Number(r.amount)]))
     const depCountMap = new Map(depCounts.map((r) => [r.userId ?? '__legacy__', Number(r.total)]))
     const lastTxMap = new Map(lastTx.map((r) => [r.userId ?? '__legacy__', r.lastDate]))
 

@@ -1,7 +1,7 @@
 import { and, eq, gte, lte, ne, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO } from '../lib/dates.js'
-import { transactions, categories, income, recurringTransactions, portfolioSnapshots } from '../db/schema.js'
+import { transactions, categories, recurringTransactions, portfolioSnapshots } from '../db/schema.js'
 import type {
   MonthComparison, MonthComparisonCategory,
   CashFlowForecast, CashFlowItem,
@@ -9,6 +9,7 @@ import type {
 } from '@financeiro/shared'
 import { listAccounts, getInvestedByAccount } from './accountService.js'
 import { signedOutflowSql } from '../lib/money.js'
+import { debtBalanceByMonth } from './debtService.js'
 
 // ---------------------------------------------------------------------------
 // Helpers de mês
@@ -262,6 +263,10 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
     return { value: currentInvested, estimated: true }
   }
 
+  const monthList: string[] = []
+  for (let i = months - 1; i >= 0; i--) monthList.push(offsetMonth(currentMonth, -i))
+  const debtByMonth = await debtBalanceByMonth(userId, monthList)
+
   const points: NetWorthPoint[] = []
   for (let i = months - 1; i >= 0; i--) {
     const ym = offsetMonth(currentMonth, -i)
@@ -275,7 +280,8 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
       month: ym,
       accounts: acc,
       investments: inv.value,
-      total: acc + inv.value,
+      debts: debtByMonth.get(ym) ?? 0,
+      total: acc + inv.value - (debtByMonth.get(ym) ?? 0),
       investmentsEstimated: inv.estimated,
     })
   }
@@ -308,12 +314,6 @@ export async function getYearlyReport(year: number, userId: string): Promise<Yea
     ))
     .groupBy(transactions.referenceMonth, transactions.kind, transactions.categoryId, categories.name)
 
-  // Renda fixa cadastrada no ano
-  const incomeRows = await db
-    .select({ month: income.month, amount: income.amount })
-    .from(income)
-    .where(and(eq(income.userId, userId), gte(income.month, start), lte(income.month, end)))
-
   const byMonthMap = new Map<string, { income: number; expenses: number }>()
   const catMap = new Map<string, { name: string; amount: number }>()
 
@@ -334,12 +334,6 @@ export async function getYearlyReport(year: number, userId: string): Promise<Yea
     }
     byMonthMap.set(r.month, bucket)
   }
-  for (const r of incomeRows) {
-    const bucket = byMonthMap.get(r.month) ?? { income: 0, expenses: 0 }
-    bucket.income += r.amount
-    byMonthMap.set(r.month, bucket)
-  }
-
   const byMonth = [...byMonthMap.entries()].sort().map(([month, v]) => ({
     month, income: v.income, expenses: v.expenses, balance: v.income - v.expenses,
   }))

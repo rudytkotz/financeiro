@@ -17,6 +17,7 @@ export default function NetWorthSection() {
     month: label(p.month),
     Contas: p.accounts / 100,
     Investimentos: p.investments / 100,
+    Dívidas: -(p.debts ?? 0) / 100,
     Total: p.total / 100,
   }))
 
@@ -27,7 +28,7 @@ export default function NetWorthSection() {
   return (
     <div className="space-y-4">
       {last && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-3 ${last.debts > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
           <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Patrimônio total</p>
             <p className="mt-1 text-xl font-bold text-gray-900">{fmt(last.total)}</p>
@@ -40,6 +41,12 @@ export default function NetWorthSection() {
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Investido</p>
             <p className="mt-1 text-xl font-bold text-gray-700">{fmt(last.investments)}</p>
           </div>
+          {last.debts > 0 && (
+            <div className="rounded-2xl border border-l-4 border-l-red-400 bg-white p-4 shadow-sm">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Dívidas</p>
+              <p className="mt-1 text-xl font-bold text-red-600">− {fmt(last.debts)}</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -69,11 +76,12 @@ export default function NetWorthSection() {
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area type="monotone" dataKey="Contas" stackId="1" stroke="#10b981" fill="url(#gAcc)" strokeWidth={2} />
               <Area type="monotone" dataKey="Investimentos" stackId="1" stroke="#f59e0b" fill="url(#gInv)" strokeWidth={2} />
+              {last && last.debts > 0 && <Area type="monotone" dataKey="Dívidas" stackId="2" stroke="#ef4444" fill="#fecaca" strokeWidth={2} />}
             </AreaChart>
           </ResponsiveContainer>
         )}
         <p className="mt-2 text-[10px] text-gray-400">
-          O saldo de contas é reconstruído mês a mês pelas movimentações.
+          O saldo de contas é reconstruído mês a mês pelas movimentações. O patrimônio total já desconta as dívidas.
           {realCount > 0 && ` Investimentos: ${realCount} mês(es) com valor real registrado`}
           {estimatedCount > 0 && `${realCount > 0 ? ' e ' : ' Investimentos: '}${estimatedCount} estimado(s) (meses sem histórico, usam o valor mais recente)`}.
           {' '}O histórico real é capturado automaticamente a cada mês de uso.

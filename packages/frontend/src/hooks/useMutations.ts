@@ -163,6 +163,9 @@ export function useSetIncome() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['income'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts'] })
     },
   })
 }
