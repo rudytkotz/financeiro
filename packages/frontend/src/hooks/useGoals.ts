@@ -53,6 +53,7 @@ export function useDeleteGoal() {
   const qc = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (id) => { await api.delete(`/api/goals/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => invalidate(qc),
   })
 }

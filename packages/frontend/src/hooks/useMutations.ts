@@ -63,6 +63,7 @@ export function useDeleteTransaction() {
     mutationFn: async (id) => {
       await api.delete(`/api/transactions/${id}`)
     },
+    meta: { successMessage: 'Transação excluída' },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
@@ -77,6 +78,7 @@ export function useDeleteAllTransactions() {
       const { data } = await api.delete('/api/transactions/bulk', { params: { month } })
       return data
     },
+    meta: { successMessage: 'Transações do mês excluídas' },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
@@ -180,6 +182,8 @@ export function useImportCsv() {
       const { data } = await api.post('/api/imports', payload)
       return data
     },
+    // A tela de importação já mostra o resultado e os erros detalhados
+    meta: { silent: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })

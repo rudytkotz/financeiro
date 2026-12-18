@@ -1,17 +1,13 @@
 import { useState } from 'react'
+import MonthPicker from '@/components/MonthPicker'
 import { useMonthComparison } from '@/hooks/useAnalytics'
-import { ChevronLeft, ChevronRight, ArrowUp, ArrowDown, Minus } from 'lucide-react'
+import { ArrowUp, ArrowDown, Minus } from 'lucide-react'
 
 function fmt(cents: number) {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 function currentMonth() {
   const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-function offset(ym: string, delta: number) {
-  const [y, m] = ym.split('-').map(Number)
-  const d = new Date(y, m - 1 + delta, 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 function label(ym: string) {
@@ -40,11 +36,7 @@ export default function ComparisonSection() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-center gap-3">
-        <button onClick={() => setMonth(offset(month, -1))} className="rounded-lg border border-gray-200 bg-white p-2 hover:bg-gray-50"><ChevronLeft className="h-4 w-4 text-gray-600" /></button>
-        <span className="min-w-[110px] text-center text-sm font-semibold text-gray-700">{label(month)}</span>
-        <button onClick={() => setMonth(offset(month, 1))} className="rounded-lg border border-gray-200 bg-white p-2 hover:bg-gray-50"><ChevronRight className="h-4 w-4 text-gray-600" /></button>
-      </div>
+      <MonthPicker value={month} onChange={setMonth} className="justify-center" />
 
       {isLoading || !data ? (
         <div className="flex justify-center py-10"><div className="h-6 w-6 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" /></div>

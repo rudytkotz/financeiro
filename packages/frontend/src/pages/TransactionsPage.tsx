@@ -13,12 +13,13 @@ import {
 import TransactionModal from '@/components/TransactionModal'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import DependentSelector from '@/components/DependentSelector'
+import MonthPicker from '@/components/MonthPicker'
 import DependentMultiSelect, { PERSONAL_ID } from '@/components/DependentMultiSelect'
 import type { Transaction, Category, Dependent, Account } from '@financeiro/shared'
 import {
   ArrowUpDown, ArrowUp, ArrowDown, Trash2,
   CreditCard, Smartphone, Wallet, Banknote,
-  Search, Filter, Plus, X, ChevronLeft, ChevronRight,
+  Search, Filter, Plus, X,
   ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users,
 } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -59,18 +60,6 @@ function formatShortCurrency(cents: number) {
 function formatDate(iso: string) {
   const [, m, d] = iso.split('-')
   return `${d}/${m}`
-}
-
-function getMonthLabel(month: string) {
-  const [y, m] = month.split('-')
-  const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-  return `${names[parseInt(m) - 1]} ${y}`
-}
-
-function offsetMonth(ym: string, offset: number) {
-  const [y, m] = ym.split('-').map(Number)
-  const d = new Date(y, m - 1 + offset, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
 /** Baixa o CSV de transações do mês (via axios para carregar o token de auth). */
@@ -194,6 +183,9 @@ function TransactionsSection() {
   const total = useMemo(() => transactions.reduce((s, t) => s + outflowAmount(t), 0), [transactions])
   const totalExpenses = useMemo(() => transactions.filter(t => outflowAmount(t) > 0).reduce((s, t) => s + outflowAmount(t), 0), [transactions])
   const totalRefunds  = useMemo(() => transactions.filter(t => outflowAmount(t) < 0).reduce((s, t) => s + outflowAmount(t), 0), [transactions])
+  // Os painéis "Por categoria" e "Por dependente" mostram o mês inteiro (sem filtro),
+  // então o percentual usa o total do mês inteiro também.
+  const rawTotalExpenses = useMemo(() => rawTransactions.filter(t => outflowAmount(t) > 0).reduce((s, t) => s + outflowAmount(t), 0), [rawTransactions])
   const uncategorized = useMemo(() => rawTransactions.filter(t => !t.categoryId).length, [rawTransactions])
 
   // Summary by payment method
@@ -287,7 +279,7 @@ function TransactionsSection() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Transações</h1>
-          <p className="text-xs text-gray-400 mt-0.5">{getMonthLabel(month)}</p>
+          <p className="text-xs text-gray-400 mt-0.5">Despesas e receitas do mês</p>
         </div>
         <div className="flex items-center gap-2">
           {/* Total do mês — visível quando há transações */}
@@ -326,16 +318,7 @@ function TransactionsSection() {
       </div>
 
       {/* ── MONTH NAV ── */}
-      <div className="flex items-center justify-center gap-3">
-        <button onClick={() => setMonth(offsetMonth(month, -1))} className="rounded-lg border border-gray-200 bg-white p-2 hover:bg-gray-50 transition active:scale-95">
-          <ChevronLeft className="h-4 w-4 text-gray-600" />
-        </button>
-        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)}
-          className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
-        <button onClick={() => setMonth(offsetMonth(month, 1))} className="rounded-lg border border-gray-200 bg-white p-2 hover:bg-gray-50 transition active:scale-95">
-          <ChevronRight className="h-4 w-4 text-gray-600" />
-        </button>
-      </div>
+      <MonthPicker value={month} onChange={setMonth} className="justify-center" />
 
       {/* ── SUMMARY PILLS (payment method) ── */}
       {pmSummary.length > 0 && (
@@ -394,7 +377,7 @@ function TransactionsSection() {
               <div className="overflow-x-auto">
                 <div className="flex gap-0 min-w-max">
                   {catSummary.map((cat, i) => {
-                    const pct = totalExpenses > 0 ? Math.min((cat.total / totalExpenses) * 100, 100) : 0
+                    const pct = rawTotalExpenses > 0 ? Math.min((cat.total / rawTotalExpenses) * 100, 100) : 0
                     const isActive = categoryId === cat.id
                     const COLORS = ['bg-blue-400','bg-violet-400','bg-amber-400','bg-emerald-400','bg-pink-400','bg-cyan-400','bg-orange-400','bg-indigo-400','bg-teal-400','bg-rose-400']
                     const barColor = COLORS[i % COLORS.length]
@@ -432,7 +415,7 @@ function TransactionsSection() {
               <div className="overflow-x-auto">
                 <div className="flex gap-0 min-w-max">
                   {depSummary.map((dep) => {
-                    const pct = totalExpenses > 0 ? Math.min((dep.total / totalExpenses) * 100, 100) : 0
+                    const pct = rawTotalExpenses > 0 ? Math.min((dep.total / rawTotalExpenses) * 100, 100) : 0
                     const isActive = dependentIds.includes(dep.id)
                     return (
                       <button key={dep.id}
@@ -526,7 +509,7 @@ function TransactionsSection() {
       ) : (
         <>
           {/* DESKTOP TABLE */}
-          <div className="hidden md:block rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
+          <div className="hidden md:block rounded-2xl border border-gray-100 bg-white shadow-sm overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50/60 border-b border-gray-100">

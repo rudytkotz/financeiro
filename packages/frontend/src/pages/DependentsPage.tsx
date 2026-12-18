@@ -29,6 +29,7 @@ export function DependentsSection() {
 
   const deleteMutation = useMutation<void, AxiosError<ApiErrorResponse>, string>({
     mutationFn: async (id: string) => { await api.delete(`/api/dependents/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => {
       setDeleteError(null)
       queryClient.invalidateQueries({ queryKey: ['dependents'] })

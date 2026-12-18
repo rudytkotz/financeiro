@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Ba
 import { Link } from 'react-router-dom'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useDependents } from '@/hooks/useDependents'
+import MonthPicker from '@/components/MonthPicker'
 import DependentMultiSelect, { PERSONAL_ID } from '@/components/DependentMultiSelect'
 import { useCategories } from '@/hooks/useCategories'
 import { usePortfolioSummary } from '@/hooks/useInvestments'
@@ -87,15 +88,9 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Painel Financeiro</h1>
-          <p className="text-sm text-gray-500">{formatMonthLabel(month)}</p>
+          <p className="text-sm text-gray-500">Resumo do mês</p>
         </div>
-        <input
-          type="month"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className="rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          aria-label="Selecionar mês"
-        />
+        <MonthPicker value={month} onChange={setMonth} />
       </div>
 
       {/* Alertas financeiros */}

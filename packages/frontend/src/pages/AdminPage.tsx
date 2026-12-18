@@ -371,21 +371,25 @@ export default function AdminPage() {
 
   const deleteUser = useMutation({
     mutationFn: async (id: string) => { await api.delete(`/api/admin/users/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin'] }) },
   })
 
   const deleteUserData = useMutation({
     mutationFn: async (id: string) => { await api.delete(`/api/admin/users/${id}/data`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin'] }); setConfirmDeleteUserData(null) },
   })
 
   const deleteAllData = useMutation({
     mutationFn: async () => { await api.delete('/api/admin/data') },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin'] }); setConfirmDeleteAll(false) },
   })
 
   const deleteAllTransactions = useMutation({
     mutationFn: async () => { await api.delete('/api/admin/transactions') },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin'] }); setConfirmDeleteTransactions(false) },
   })
 

@@ -79,6 +79,7 @@ export function useDeleteAccount() {
     mutationFn: async (id) => {
       await api.delete(`/api/accounts/${id}`)
     },
+    meta: { successMessage: 'Conta excluída' },
     onSuccess: () => invalidate(qc),
   })
 }

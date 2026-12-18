@@ -64,5 +64,6 @@ export function useSimulate() {
       const { data } = await api.post('/api/analytics/simulate', input)
       return data
     },
+    meta: { silent: true },
   })
 }

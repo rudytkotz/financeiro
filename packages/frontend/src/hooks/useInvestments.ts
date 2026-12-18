@@ -191,6 +191,7 @@ export function useDeleteInvestment() {
   const qc = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (id) => { await api.delete(`/api/investments/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => invalidateAll(qc),
   })
 }
@@ -199,6 +200,7 @@ export function useDeleteInvestmentTransaction() {
   const qc = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (txId) => { await api.delete(`/api/investments/transactions/${txId}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => invalidateAll(qc),
   })
 }
@@ -242,6 +244,7 @@ export function useDeleteDividend() {
   const qc = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (id) => { await api.delete(`/api/investments/dividends/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => invalidateAll(qc),
   })
 }

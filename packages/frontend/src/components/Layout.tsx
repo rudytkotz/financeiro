@@ -86,7 +86,7 @@ export default function Layout() {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 pb-20 md:pb-0 md:ml-56">
+      <main className="min-w-0 flex-1 pb-20 md:pb-0 md:ml-56">
         <div className="mx-auto max-w-7xl p-4 md:p-6">
           <Outlet />
         </div>

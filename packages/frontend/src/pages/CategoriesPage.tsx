@@ -216,6 +216,7 @@ export function CategoriesSection() {
 
   const deleteMutation = useMutation<void, AxiosError<{ code: string; message: string }>, string>({
     mutationFn: async (id) => { await api.delete(`/api/categories/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: (_, id) => {
       queryClient.setQueryData<Category[]>(['categories'], (old) =>
         old ? old.filter((c) => c.id !== id) : old

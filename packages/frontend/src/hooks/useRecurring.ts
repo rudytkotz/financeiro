@@ -43,6 +43,7 @@ export function useDeleteRecurring() {
   const qc = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (id) => { await api.delete(`/api/recurring/${id}`) },
+    meta: { successMessage: 'Excluído' },
     onSuccess: () => invalidate(qc),
   })
 }
@@ -54,6 +55,7 @@ export function useMaterializeRecurring() {
       const { data } = await api.post('/api/recurring/materialize', null, { params: { month } })
       return data
     },
+    meta: { successMessage: 'Recorrentes lançadas no mês' },
     onSuccess: () => invalidate(qc),
   })
 }
