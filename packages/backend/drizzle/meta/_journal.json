@@ -239,6 +239,20 @@
       "when": 1727300000000,
       "tag": "0033_import_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1727400000000,
+      "tag": "0034_account_shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1727500000000,
+      "tag": "0035_security_onboarding",
+      "breakpoints": true
     }
   ]
 }

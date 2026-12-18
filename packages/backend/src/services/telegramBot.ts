@@ -211,14 +211,15 @@ export function startTelegramBot() {
       return
     }
 
-    if (newPassword.length < 4 || newPassword.length > 100) {
-      void safeSend(bot, msg.chat.id, '❌ A senha deve ter entre 4 e 100 caracteres.')
+    if (newPassword.length < 8 || newPassword.length > 100) {
+      void safeSend(bot, msg.chat.id, '❌ A senha deve ter entre 8 e 100 caracteres.')
       return
     }
 
     try {
       const passwordHash = await bcrypt.hash(newPassword, 10)
-      await db.update(users).set({ passwordHash }).where(eq(users.id, link.userId))
+      // Troca a senha e desconecta os aparelhos com a senha antiga
+      await db.update(users).set({ passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, link.userId))
       void safeSend(bot, msg.chat.id, '✅ Senha redefinida com sucesso! Use a nova senha para entrar no app.')
       // Apaga a mensagem com a senha, por segurança (se o bot tiver permissão)
       try { await bot.deleteMessage(msg.chat.id, msg.message_id) } catch { /* sem permissão: ignora */ }
@@ -641,4 +642,13 @@ export async function dispatchToLinked(
 /** Alertas do dia para todos os vinculados (também via POST /api/alerts/dispatch). */
 export async function dispatchAlertsToAllUsers(): Promise<{ notified: number }> {
   return dispatchToLinked('daily', buildDailyDigest)
+}
+
+/** Envia uma mensagem para o Telegram vinculado ao usuário. Devolve false se não houver. */
+export async function sendToUser(userId: string, text: string): Promise<boolean> {
+  if (!botInstance) return false
+  const links = await db.select({ chatId: telegramLinks.chatId }).from(telegramLinks).where(eq(telegramLinks.userId, userId))
+  if (links.length === 0) return false
+  for (const l of links) await safeSend(botInstance, Number(l.chatId), text)
+  return true
 }

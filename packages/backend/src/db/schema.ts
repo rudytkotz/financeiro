@@ -25,8 +25,32 @@ export const users = pgTable('users', {
   username: varchar('username', { length: 50 }).notNull().unique(),
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   isAdmin: boolean('is_admin').notNull().default(false),
+  // Sobe ao trocar a senha ou "sair de todos os aparelhos": invalida tokens antigos
+  tokenVersion: integer('token_version').notNull().default(0),
+  // Código de confirmação pelo Telegram ao entrar
+  twoFactor: boolean('two_factor').notNull().default(false),
+  onboardingDone: boolean('onboarding_done').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 })
+
+// ---------------------------------------------------------------------------
+// login_events — histórico de acessos (sucesso e falha)
+// ---------------------------------------------------------------------------
+export const loginEvents = pgTable(
+  'login_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    success: boolean('success').notNull(),
+    ip: varchar('ip', { length: 64 }),
+    userAgent: varchar('user_agent', { length: 255 }),
+    method: varchar('method', { length: 20 }).notNull().default('senha'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    userIdx: index('login_events_user_idx').on(table.userId, table.createdAt),
+  })
+)
 
 // ---------------------------------------------------------------------------
 // categories
@@ -512,6 +536,24 @@ export const importTemplates = pgTable(
   },
   (table) => ({
     userSigIdx: uniqueIndex('import_templates_user_sig_idx').on(table.userId, table.signature),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// account_shares — o dono dá acesso às suas finanças para outro usuário
+// ---------------------------------------------------------------------------
+export const accountShares = pgTable(
+  'account_shares',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    memberId: uuid('member_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    permission: varchar('permission', { length: 10 }).notNull().default('ver'), // 'ver' | 'editar'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    ownerMemberIdx: uniqueIndex('account_shares_owner_member_idx').on(table.ownerId, table.memberId),
+    memberIdx: index('account_shares_member_idx').on(table.memberId),
   })
 )
 

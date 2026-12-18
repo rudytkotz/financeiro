@@ -10,6 +10,7 @@ const RUN = process.env.INTEGRATION_DB === '1'
 describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
   const { db } = await import('../db/index.js')
   const { users, accounts, categories } = await import('../db/schema.js')
+  const { eq } = await import('drizzle-orm')
   const tx = await import('./transactionService.js')
   const { todayISO, currentMonthISO, addDaysISO, shiftMonthISO } = await import('../lib/dates.js')
 
@@ -177,5 +178,56 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     expect(r.yearOverYear.totalPrevious).toBeGreaterThanOrEqual(10000)
     expect(r.weekdays).toHaveLength(7)
     expect(r.topExpenses[0].amount).toBeGreaterThanOrEqual(80000)
+  })
+
+  it('17: compartilhar finanças (ver só lê, editar escreve)', async () => {
+    const share = await import('./shareService.js')
+    const [owner] = await db.select().from(users).where(eq(users.id, userId))
+    const [member] = await db.insert(users).values({ username: `m_${randomUUID().slice(0, 8)}`, passwordHash: 'x' }).returning()
+    await expect(share.createShare(userId, 'nao_existe_xyz', 'ver')).rejects.toMatchObject({ statusCode: 404 })
+    const s1 = await share.createShare(userId, member.username.toUpperCase(), 'ver')
+    expect(s1.memberId).toBe(member.id)
+    const req = (method: string) => ({ method, url: '/api/transactions', user: { id: member.id, username: member.username, isAdmin: false } }) as never as import('fastify').FastifyRequest
+    const get = req('GET')
+    expect(await share.applySharedAccess(get, userId)).toBeNull()
+    expect((get.user as { id: string }).id).toBe(userId)
+    expect(await share.applySharedAccess(req('POST'), userId)).toMatchObject({ status: 403, code: 'READ_ONLY' })
+    await share.updateShare(s1.id, userId, 'editar')
+    expect(await share.applySharedAccess(req('POST'), userId)).toBeNull()
+    const lists = await share.listShares(member.id)
+    expect(lists.received[0].ownerUsername).toBe(owner.username)
+    await share.deleteShare(s1.id, member.id)
+    expect(await share.applySharedAccess(req('GET'), userId)).toMatchObject({ status: 403 })
+  })
+
+  it('18: trocar senha invalida tokens antigos', async () => {
+    const sec = await import('./securityService.js')
+    const bcrypt = (await import('bcryptjs')).default
+    const [u] = await db.insert(users).values({ username: `s_${randomUUID().slice(0, 8)}`, passwordHash: await bcrypt.hash('antiga123', 4) }).returning()
+    expect(await sec.currentTokenVersion(u.id)).toBe(0)
+    await expect(sec.changePassword(u.id, 'errada', 'novasenha123')).rejects.toMatchObject({ statusCode: 401 })
+    await expect(sec.changePassword(u.id, 'antiga123', 'curta')).rejects.toMatchObject({ code: 'WEAK_PASSWORD' })
+    expect(await sec.changePassword(u.id, 'antiga123', 'novasenha123')).toBe(1)
+    expect(await sec.currentTokenVersion(u.id)).toBe(1)
+    const { challengeId, code } = sec.createChallenge(u.id)
+    expect(() => sec.verifyChallenge(challengeId, '000000' === code ? '111111' : '000000')).toThrow()
+    expect(sec.verifyChallenge(challengeId, code)).toBe(u.id)
+    await sec.recordLogin(u.id, true, '1.2.3.4', 'teste')
+    expect((await sec.getSecurityInfo(u.id)).logins).toHaveLength(1)
+  })
+
+  it('20: backup e restauração devolvem os mesmos dados', async () => {
+    const data = await import('./userDataService.js')
+    const { listAccounts } = await import('./accountService.js')
+    const before = await listAccounts(userId)
+    const backup = JSON.parse(JSON.stringify(await data.exportUserData(userId, 'x')))
+    const txCount = backup.data.transactions.length
+    expect(txCount).toBeGreaterThan(0)
+    await tx.createTransaction({ date: today, description: 'Depois do backup', amount: 999, categoryId: catFood, accountId: checking, paymentMethod: 'pix' }, userId)
+    const counts = await data.restoreUserData(userId, backup)
+    expect(counts.transactions).toBe(txCount)
+    const after = await listAccounts(userId)
+    expect(after.map((a) => [a.id, a.currentBalance])).toEqual(before.map((a) => [a.id, a.currentBalance]))
+    await expect(data.restoreUserData(randomUUID(), backup)).rejects.toMatchObject({ code: 'OTHER_USER' })
   })
 })
