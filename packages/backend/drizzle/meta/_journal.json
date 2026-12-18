@@ -218,6 +218,13 @@
       "when": 1727000000000,
       "tag": "0030_unify_income",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1727100000000,
+      "tag": "0031_debts",
+      "breakpoints": true
     }
   ]
 }

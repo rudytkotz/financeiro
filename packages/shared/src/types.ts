@@ -688,7 +688,8 @@ export interface NetWorthPoint {
   month: string
   accounts: number       // saldo em contas (centavos)
   investments: number    // valor investido (centavos)
-  total: number
+  debts: number          // saldo devedor de dívidas/financiamentos (centavos)
+  total: number          // contas + investimentos − dívidas
   investmentsEstimated: boolean // true = sem snapshot real (aproximação)
 }
 
@@ -847,4 +848,65 @@ export interface PayInvoicePayload {
   fromAccountId: string
   amount?: number
   date?: string
+}
+
+// Dívidas, empréstimos e financiamentos
+export interface DebtPrepayment { afterInstallment: number; amount: number; mode: 'prazo' | 'parcela'; date: string }
+
+export interface Debt {
+  id: string
+  name: string
+  kind: 'financiamento' | 'emprestimo' | 'outro' | string
+  principal: number
+  monthlyRate: number          // % ao mês
+  installments: number
+  system: 'price' | 'sac'
+  firstDueDate: string
+  paidBefore: number
+  accountId: string | null
+  categoryId: string | null
+  archived: boolean
+  prepayments: DebtPrepayment[]
+  paidCount: number
+  totalInstallments: number
+  balance: number
+  nextPayment: { number: number; dueDate: string; amount: number } | null
+  remainingInterest: number
+  totalPaid: number
+  totalInterest: number
+  endDate: string | null
+}
+
+export interface DebtScheduleRow {
+  number: number
+  dueDate: string
+  payment: number
+  interest: number
+  amortization: number
+  balance: number
+  paid: boolean
+}
+
+export interface DebtDetail extends Debt { schedule: DebtScheduleRow[] }
+
+export interface CreateDebtPayload {
+  name: string
+  kind?: 'financiamento' | 'emprestimo' | 'outro'
+  principal: number
+  monthlyRate: number
+  installments: number
+  system?: 'price' | 'sac'
+  firstDueDate: string
+  paidBefore?: number
+  accountId?: string | null
+  categoryId?: string | null
+}
+
+export interface PrepaymentPayload { amount: number; mode: 'prazo' | 'parcela'; date?: string; fromAccountId?: string | null }
+
+export interface PrepaymentSimulation {
+  before: { installments: number; totalInterest: number; nextPayment: number | null }
+  after: { installments: number; totalInterest: number; nextPayment: number | null }
+  interestSaved: number
+  installmentsSaved: number
 }

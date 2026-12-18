@@ -295,3 +295,28 @@ export const authSchema = z.object({
   username: z.string().trim().min(3).max(50),
   password: z.string().min(4).max(100),
 })
+
+// ---------------------------------------------------------------------------
+// Dívidas e financiamentos
+// ---------------------------------------------------------------------------
+export const createDebtSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  kind: z.enum(['financiamento', 'emprestimo', 'outro']).optional(),
+  principal: z.number().int().min(1).max(99_999_999_999),
+  monthlyRate: z.number().min(0).max(30),
+  installments: z.number().int().min(1).max(600),
+  system: z.enum(['price', 'sac']).optional(),
+  firstDueDate: dateISO,
+  paidBefore: z.number().int().min(0).max(599).optional(),
+  accountId: uuid.nullable().optional(),
+  categoryId: uuid.nullable().optional(),
+})
+
+export const updateDebtSchema = createDebtSchema.partial().extend({ archived: z.boolean().optional() })
+
+export const prepaymentSchema = z.object({
+  amount: z.number().int().min(1).max(99_999_999_999),
+  mode: z.enum(['prazo', 'parcela']),
+  date: dateISO.optional(),
+  fromAccountId: uuid.nullable().optional(),
+})

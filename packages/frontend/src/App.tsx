@@ -10,6 +10,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
 const AccountsPage = lazy(() => import('./pages/AccountsPage'))
 const GoalsPage = lazy(() => import('./pages/GoalsPage'))
+const DebtsPage = lazy(() => import('./pages/DebtsPage'))
 const InvestmentsPage = lazy(() => import('./pages/InvestmentsPage'))
 const ReportsPage = lazy(() => import('./pages/ReportsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
@@ -55,6 +56,10 @@ function App() {
         <Route
           path="/goals"
           element={<Suspense fallback={<PageLoader />}><GoalsPage /></Suspense>}
+        />
+        <Route
+          path="/debts"
+          element={<Suspense fallback={<PageLoader />}><DebtsPage /></Suspense>}
         />
         <Route
           path="/investments"

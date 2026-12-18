@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { nowParts, todayISO, currentMonthISO, shiftMonthISO } from './dates.js'
 import { materializeUpcomingForAllUsers } from '../services/recurringService.js'
+import { materializeDebtsForAllUsers } from '../services/debtService.js'
 import { buildDailyDigest, buildWeeklySummary, buildMonthlyClose } from '../services/notificationService.js'
 import { dispatchToLinked } from '../services/telegramBot.js'
 
@@ -27,6 +28,8 @@ async function runRecurring(log: (msg: string) => void): Promise<void> {
   try {
     const { users, created } = await materializeUpcomingForAllUsers()
     if (created > 0) log(`Recorrentes: ${created} lançamento(s) gerado(s) para ${users} usuário(s).`)
+    const installments = await materializeDebtsForAllUsers()
+    if (installments > 0) log(`Dívidas: ${installments} parcela(s) gerada(s).`)
   } catch (err) {
     console.error('Agendador: falha ao gerar recorrentes', err)
   }

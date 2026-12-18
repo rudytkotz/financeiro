@@ -13,6 +13,7 @@ import {
   Sun,
   MoreHorizontal,
   X,
+  Landmark,
 } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { useAuth } from '../hooks/useAuth'
@@ -30,6 +31,7 @@ export default function Layout() {
     { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
     { to: '/investments', label: 'Investimentos', icon: LineChart },
     { to: '/goals', label: 'Metas', icon: Target },
+    { to: '/debts', label: 'Dívidas', icon: Landmark },
     { to: '/reports', label: 'Relatórios', icon: BarChart3 },
     ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin', icon: Shield }] : []),
   ]

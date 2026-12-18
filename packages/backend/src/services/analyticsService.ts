@@ -9,6 +9,7 @@ import type {
 } from '@financeiro/shared'
 import { listAccounts, getInvestedByAccount } from './accountService.js'
 import { signedOutflowSql } from '../lib/money.js'
+import { debtBalanceByMonth } from './debtService.js'
 
 // ---------------------------------------------------------------------------
 // Helpers de mês
@@ -262,6 +263,10 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
     return { value: currentInvested, estimated: true }
   }
 
+  const monthList: string[] = []
+  for (let i = months - 1; i >= 0; i--) monthList.push(offsetMonth(currentMonth, -i))
+  const debtByMonth = await debtBalanceByMonth(userId, monthList)
+
   const points: NetWorthPoint[] = []
   for (let i = months - 1; i >= 0; i--) {
     const ym = offsetMonth(currentMonth, -i)
@@ -275,7 +280,8 @@ export async function getNetWorthEvolution(userId: string, months = 12): Promise
       month: ym,
       accounts: acc,
       investments: inv.value,
-      total: acc + inv.value,
+      debts: debtByMonth.get(ym) ?? 0,
+      total: acc + inv.value - (debtByMonth.get(ym) ?? 0),
       investmentsEstimated: inv.estimated,
     })
   }

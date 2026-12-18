@@ -11,6 +11,8 @@ import {
   text,
   index,
   uniqueIndex,
+  numeric,
+  jsonb,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
@@ -119,6 +121,9 @@ export const transactions = pgTable(
     attachmentName: varchar('attachment_name', { length: 255 }),
     // Vínculo com o modelo recorrente que gerou esta transação (nullable)
     recurringId: uuid('recurring_id'),
+    // Parcela de dívida/financiamento (debt_installment null = amortização extra)
+    debtId: uuid('debt_id'),
+    debtInstallment: integer('debt_installment'),
     // Identificador da compra: todas as parcelas de uma mesma compra parcelada
     // compartilham o mesmo purchaseId (null para compras à vista)
     purchaseId: uuid('purchase_id'),
@@ -458,6 +463,34 @@ export const categorizationRules = pgTable(
   },
   (table) => ({
     userIdx: index('categorization_rules_user_idx').on(table.userId),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// debts — dívidas, empréstimos e financiamentos (Price/SAC)
+// ---------------------------------------------------------------------------
+export const debts = pgTable(
+  'debts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 80 }).notNull(),
+    // 'financiamento' | 'emprestimo' | 'outro'
+    kind: varchar('kind', { length: 20 }).notNull().default('emprestimo'),
+    principal: bigint('principal', { mode: 'number' }).notNull(), // centavos
+    monthlyRate: numeric('monthly_rate', { precision: 10, scale: 6 }).notNull().default('0'), // % ao mês
+    installments: integer('installments').notNull(),
+    system: varchar('system', { length: 10 }).notNull().default('price'), // 'price' | 'sac'
+    firstDueDate: date('first_due_date').notNull(),
+    paidBefore: integer('paid_before').notNull().default(0), // parcelas já pagas antes de cadastrar
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    prepayments: jsonb('prepayments').$type<{ afterInstallment: number; amount: number; mode: 'prazo' | 'parcela'; date: string }[]>().notNull().default([]),
+    archived: boolean('archived').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userIdx: index('debts_user_idx').on(table.userId),
   })
 )
 

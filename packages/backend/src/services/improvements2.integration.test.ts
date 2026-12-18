@@ -127,4 +127,28 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     const now = (await listAccounts(userId)).find((a) => a.id === checking)!.currentBalance
     expect(before - now).toBe(20000)
   })
+
+  it('12: dívida gera parcelas a pagar, anda ao pagar e aceita amortização extra', async () => {
+    const debt = await import('./debtService.js')
+    const first = `${month}-10`
+    const d = await debt.createDebt({ name: 'Carro', kind: 'financiamento', principal: 2_400_000, monthlyRate: 1.5, installments: 24, firstDueDate: first, accountId: checking }, userId)
+    expect(d.balance).toBe(2_400_000)
+    expect(d.nextPayment?.number).toBe(1)
+    const bills = await tx.listBills(userId, 60)
+    const parc = [...bills.overdue, ...bills.upcoming].filter((t) => t.description.startsWith('Carro'))
+    expect(parc.length).toBeGreaterThanOrEqual(1)
+    await tx.payTransaction(parc[0].id, {}, userId)
+    const after1 = (await debt.listDebts(userId)).find((x) => x.id === d.id)!
+    expect(after1.paidCount).toBe(1)
+    expect(after1.balance).toBeLessThan(2_400_000)
+    const sim = await debt.simulatePrepayment(d.id, 500_000, 'prazo', userId)
+    expect(sim.interestSaved).toBeGreaterThan(0)
+    expect(sim.installmentsSaved).toBeGreaterThan(0)
+    const after2 = await debt.addPrepayment(d.id, { amount: 500_000, mode: 'prazo' }, userId)
+    expect(after2.balance).toBe(after1.balance - 500_000)
+    expect(after2.totalInstallments).toBeLessThan(24)
+    const { getNetWorthEvolution } = await import('./analyticsService.js')
+    const nw = await getNetWorthEvolution(userId, 1)
+    expect(nw[0].debts).toBe(after2.balance)
+  })
 })
