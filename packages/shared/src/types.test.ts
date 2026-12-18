@@ -25,6 +25,10 @@ describe('shared types', () => {
       deletedAt: null,
       kind: 'despesa',
       recurringId: null,
+      paid: true,
+      paidAt: '2024-01-01',
+      needsReview: false,
+      invoiceMonth: null,
       createdAt: '2024-01-01T00:00:00Z',
       updatedAt: '2024-01-01T00:00:00Z',
     }

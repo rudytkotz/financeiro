@@ -21,6 +21,7 @@ import {
   CreditCard, Smartphone, Wallet, Banknote,
   Search, Filter, Plus, X,
   ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users, MoreHorizontal,
+  CalendarClock, Inbox, Sparkles, CheckCircle2, Clock,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ImportSection } from './ImportPage'
@@ -29,6 +30,10 @@ import { DependentsSection } from './DependentsPage'
 import BudgetsSection from './BudgetsSection'
 import RecurringSection from './RecurringSection'
 import SearchSection from './SearchSection'
+import BillsSection from './BillsSection'
+import ReviewSection from './ReviewSection'
+import RulesSection from './RulesSection'
+import { useReviewCount, usePayTransaction, useUnpayTransaction } from '@/hooks/useBills'
 import { cn, outflowAmount } from '@/lib/utils'
 
 // ---------------------------------------------------------------------------
@@ -258,13 +263,20 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const clearFilters = () => { setCategoryId(''); setDependentIds([]); setAccountId(''); setPaymentMethodFilter(''); setSearchText('') }
   function handleOpenCreate() { setEditingTransaction(null); setModalOpen(true) }
   function handleCloseModal() { setModalOpen(false); setEditingTransaction(null) }
-  async function handleSubmit(data: { date: string; description: string; amount: number; categoryId: string; dependentId: string | null; accountId: string | null; kind: 'despesa' | 'receita'; operationType: 'despesa' | 'reembolso'; installmentTotal: number; paymentMethod: string; tags: string | null; attachmentUrl: string | null; attachmentName: string | null }) {
+  async function handleSubmit(data: { date: string; description: string; amount: number; categoryId: string; dependentId: string | null; accountId: string | null; kind: 'despesa' | 'receita'; operationType: 'despesa' | 'reembolso'; installmentTotal: number; paymentMethod: string; tags: string | null; attachmentUrl: string | null; attachmentName: string | null; paid?: boolean }) {
     if (editingTransaction) await updateMutation.mutateAsync({ id: editingTransaction.id, payload: data })
     else await createMutation.mutateAsync(data)
   }
   function handleOpenDelete(t: Transaction) { setTransactionToDelete(t); setDeleteDialogOpen(true) }
   async function handleConfirmDelete() { if (!transactionToDelete) return; await deleteMutation.mutateAsync(transactionToDelete.id); setDeleteDialogOpen(false); setTransactionToDelete(null) }
   async function handleConfirmDeleteAll() { await deleteAllMutation.mutateAsync(month); setDeleteAllDialogOpen(false) }
+
+  const payMutation = usePayTransaction()
+  const unpayMutation = useUnpayTransaction()
+  const togglePaid = useCallback((t: Transaction) => {
+    if (t.paid === false) payMutation.mutate({ id: t.id })
+    else unpayMutation.mutate(t.id)
+  }, [payMutation, unpayMutation])
 
   const saveDesc = useCallback(async (id: string, v: string, o: string) => { const x = v.trim(); if (!x || x === o) return; await updateMutation.mutateAsync({ id, payload: { description: x } }) }, [updateMutation])
   const saveCat = useCallback(async (id: string, v: string, o: string) => { if (v === o) return; await updateMutation.mutateAsync({ id, payload: { categoryId: v || null } as any }) }, [updateMutation])
@@ -558,7 +570,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
               <tbody>
                 {transactions.map((t, i) => (
                   <DeskRow key={t.id} t={t} odd={i % 2 === 1} cats={categories ?? []} deps={dependents ?? []} accs={accounts ?? []}
-                    onDesc={saveDesc} onCat={saveCat} onAmt={saveAmt} onPm={savePm} onAcc={saveAcc} onDel={handleOpenDelete} />
+                    onDesc={saveDesc} onCat={saveCat} onAmt={saveAmt} onPm={savePm} onAcc={saveAcc} onDel={handleOpenDelete} onTogglePaid={togglePaid} />
                 ))}
               </tbody>
             </table>
@@ -568,7 +580,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
           <div className="space-y-2.5 pb-16 md:hidden">
             {transactions.map((t) => (
               <MobCard key={t.id} t={t} cats={categories ?? []} deps={dependents ?? []} accs={accounts ?? []}
-                onDesc={saveDesc} onCat={saveCat} onAmt={saveAmt} onPm={savePm} onAcc={saveAcc} onDel={handleOpenDelete} />
+                onDesc={saveDesc} onCat={saveCat} onAmt={saveAmt} onPm={savePm} onAcc={saveAcc} onDel={handleOpenDelete} onTogglePaid={togglePaid} />
             ))}
           </div>
         </>
@@ -585,12 +597,14 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
 // ===========================================================================
 // PAGE WRAPPER — abas: Transações · Importar · Categorias
 // ===========================================================================
-type TabKey = 'transactions' | 'search' | 'budget' | 'recurring' | 'import' | 'categories' | 'dependents'
+type TabKey = 'transactions' | 'bills' | 'review' | 'search' | 'budget' | 'recurring' | 'import' | 'categories' | 'rules' | 'dependents'
 
 // Abas agrupadas por assunto, para ficar claro onde está cada coisa
 const TAB_GROUPS: { title: string; tabs: { key: TabKey; label: string; icon: typeof ArrowLeftRight }[] }[] = [
   { title: 'Lançamentos', tabs: [
     { key: 'transactions', label: 'Transações', icon: ArrowLeftRight },
+    { key: 'bills', label: 'A pagar', icon: CalendarClock },
+    { key: 'review', label: 'Revisar', icon: Inbox },
     { key: 'search', label: 'Buscar', icon: Search },
     { key: 'import', label: 'Importar', icon: Upload },
   ] },
@@ -600,6 +614,7 @@ const TAB_GROUPS: { title: string; tabs: { key: TabKey; label: string; icon: typ
   ] },
   { title: 'Cadastros', tabs: [
     { key: 'categories', label: 'Categorias', icon: Tag },
+    { key: 'rules', label: 'Regras', icon: Sparkles },
     { key: 'dependents', label: 'Dependentes', icon: Users },
   ] },
 ]
@@ -608,6 +623,7 @@ export default function TransactionsPage() {
   const location = useLocation()
   const initialTab = (location.state as { tab?: TabKey } | null)?.tab ?? 'transactions'
   const [tab, setTab] = useState<TabKey>(initialTab)
+  const { data: reviewCount } = useReviewCount()
 
   return (
     <div className="space-y-5">
@@ -618,7 +634,7 @@ export default function TransactionsPage() {
           className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
           {TAB_GROUPS.map((group) => (
             <optgroup key={group.title} label={group.title}>
-              {group.tabs.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              {group.tabs.map((t) => <option key={t.key} value={t.key}>{t.label}{t.key === 'review' && reviewCount ? ` (${reviewCount})` : ''}</option>)}
             </optgroup>
           ))}
         </select>
@@ -645,6 +661,9 @@ export default function TransactionsPage() {
                   >
                     <Icon className="h-4 w-4 flex-shrink-0" />
                     {label}
+                    {key === 'review' && !!reviewCount && (
+                      <span className={cn('rounded-full px-1.5 text-[10px] font-bold', tab === key ? 'bg-white/25' : 'bg-amber-100 text-amber-700')}>{reviewCount}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -654,6 +673,9 @@ export default function TransactionsPage() {
       </div>
 
       {tab === 'transactions' && <TransactionsSection onGoToImport={() => setTab('import')} />}
+      {tab === 'bills' && <BillsSection />}
+      {tab === 'review' && <ReviewSection />}
+      {tab === 'rules' && <RulesSection />}
       {tab === 'search' && <SearchSection />}
       {tab === 'budget' && <BudgetsSection />}
       {tab === 'recurring' && <RecurringSection />}
@@ -676,9 +698,24 @@ interface RP {
   onPm: (id: string, v: string) => void
   onAcc: (id: string, v: string, o: string) => void
   onDel: (t: Transaction) => void
+  onTogglePaid: (t: Transaction) => void
 }
 
-function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel }: RP) {
+/** Selo clicável de status: pago (✓) ou a pagar (relógio). */
+function PaidToggle({ t, onToggle }: { t: Transaction; onToggle: (t: Transaction) => void }) {
+  const receita = t.kind === 'receita'
+  const paid = t.paid !== false
+  const label = paid ? (receita ? 'Recebido' : 'Pago') : (receita ? 'A receber' : 'A pagar')
+  return (
+    <button onClick={() => onToggle(t)} title={`${label} — clique para ${paid ? 'voltar para pendente' : 'marcar como pago hoje'}`}
+      aria-label={label}
+      className={cn('inline-flex items-center rounded-full p-0.5 transition', paid ? 'text-emerald-500 hover:bg-emerald-50' : 'text-amber-500 hover:bg-amber-50')}>
+      {paid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+    </button>
+  )
+}
+
+function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel, onTogglePaid }: RP) {
   const [desc, setDesc] = useState(t.description)
   const [amt, setAmt] = useState(() => (t.amount / 100).toFixed(2).replace('.', ','))
   const pm = getPm((t as any).paymentMethod || 'credito')
@@ -701,7 +738,9 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
 
   return (
     <tr className={`group transition-colors ${odd ? 'bg-gray-50/30' : ''} hover:bg-primary/[0.02]`}>
-      <td className="px-4 py-3 text-xs font-medium text-gray-400 whitespace-nowrap">{formatDate(t.date)}</td>
+      <td className="px-4 py-3 text-xs font-medium text-gray-400 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1"><PaidToggle t={t} onToggle={onTogglePaid} />{formatDate(t.date)}</span>
+      </td>
       <td className="px-4 py-3">
         <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)}
           onBlur={() => onDesc(t.id, desc, t.description)}
@@ -779,7 +818,7 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
 // ===========================================================================
 type MP = Omit<RP, 'odd'>
 
-function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel }: MP) {
+function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel, onTogglePaid }: MP) {
   const [desc, setDesc] = useState(t.description)
   const [amt, setAmt] = useState(() => (t.amount / 100).toFixed(2).replace('.', ','))
   const pm = getPm((t as any).paymentMethod || 'credito')
@@ -807,7 +846,7 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
         <div className="flex items-center gap-2">
           <div className={`rounded-lg ${pm.bg} p-1.5`}><Icon className={`h-4 w-4 ${pm.color}`} /></div>
           <div className="flex flex-col">
-            <span className="text-[11px] font-medium text-gray-400">{formatDate(t.date)}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400"><PaidToggle t={t} onToggle={onTogglePaid} />{formatDate(t.date)}</span>
             {t.installmentCurrent && t.installmentTotal && (
               <span className={`text-[9px] font-bold ${
                 t.installmentCurrent === t.installmentTotal

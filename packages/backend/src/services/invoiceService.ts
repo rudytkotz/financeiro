@@ -1,9 +1,11 @@
-import { eq, and, gt, lte, ne, or, isNull, sql } from 'drizzle-orm'
+import { eq, and, gt, lte, lt, ne, or, isNull, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { accounts, transactions } from '../db/schema.js'
 import type { Transaction } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { signedOutflowSql } from '../lib/money.js'
+import { todayISO } from '../lib/dates.js'
+import { createTransfer } from './transactionService.js'
 
 export type { ServiceError }
 
@@ -17,7 +19,26 @@ export interface InvoiceSummary {
   total: number                 // centavos (soma das despesas do ciclo)
   creditLimit: number | null
   limitUsagePct: number | null  // total do ciclo / limite
+  paidAmount: number            // centavos já pagos desta fatura
+  remaining: number             // centavos que faltam pagar (nunca negativo)
+  status: InvoiceStatus
   transactions: Transaction[]
+}
+
+/**
+ * aberta: ainda recebendo compras · fechada: fechou e aguarda pagamento ·
+ * parcial: pagou uma parte · paga: quitada · vencida: passou do vencimento
+ * sem quitar · vazia: sem gastos no ciclo
+ */
+export type InvoiceStatus = 'aberta' | 'fechada' | 'parcial' | 'paga' | 'vencida' | 'vazia'
+
+export function invoiceStatus(params: { total: number; paid: number; today: string; closingDate: string; dueDate: string }): InvoiceStatus {
+  const { total, paid, today, closingDate, dueDate } = params
+  if (total <= 0) return 'vazia'
+  if (paid >= total) return 'paga'
+  if (today <= closingDate) return 'aberta'
+  if (today > dueDate) return 'vencida'
+  return paid > 0 ? 'parcial' : 'fechada'
 }
 
 function clampDay(year: number, month1to12: number, day: number): string {
@@ -98,6 +119,33 @@ export async function getInvoice(accountId: string, month: string, userId: strin
     .orderBy(transactions.date)
 
   const total = cycleTxs.reduce((sum, t) => sum + t.amount, 0)
+
+  // Pagamentos: transferências para o cartão marcadas com o mês desta fatura,
+  // mais as antigas sem marcação feitas depois do fechamento e até o
+  // fechamento seguinte (o período em que esta fatura é paga).
+  const nextRef = addMonths(closingRef.year, closingRef.month, 1)
+  const nextClosingDate = clampDay(nextRef.year, nextRef.month, closingDay)
+  const [paidRow] = await db
+    .select({ total: sql<string>`COALESCE(SUM(-${transactions.amount}), 0)` })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.accountId, accountId),
+        eq(transactions.userId, userId),
+        eq(transactions.kind, 'transfer'),
+        lt(transactions.amount, 0),
+        isNull(transactions.deletedAt),
+        or(
+          eq(transactions.invoiceMonth, month),
+          and(
+            isNull(transactions.invoiceMonth),
+            gt(transactions.date, closingDate),
+            lte(transactions.date, nextClosingDate),
+          ),
+        ),
+      ),
+    )
+  const paidAmount = Math.max(0, Number(paidRow?.total ?? 0))
   const creditLimit = account.creditLimit ?? null
   const limitUsagePct = creditLimit && creditLimit > 0
     ? Math.round((total / creditLimit) * 10000) / 100
@@ -113,6 +161,9 @@ export async function getInvoice(accountId: string, month: string, userId: strin
     total,
     creditLimit,
     limitUsagePct,
+    paidAmount,
+    remaining: Math.max(0, total - paidAmount),
+    status: invoiceStatus({ total, paid: paidAmount, today: todayISO(), closingDate, dueDate }),
     transactions: cycleTxs,
   }
 }
@@ -128,4 +179,140 @@ export async function getCardUsage(accountId: string, userId: string): Promise<n
     .from(transactions)
     .where(and(eq(transactions.accountId, accountId), eq(transactions.userId, userId), isNull(transactions.deletedAt)))
   return Math.max(0, Number(row.total))
+}
+
+/**
+ * Mês (de vencimento) da fatura que está recebendo compras hoje.
+ * Ex: fecha dia 3 e vence dia 10 → em 02/12 é a de dezembro; em 05/12, a de
+ * janeiro. Fecha dia 27 e vence dia 5 → em 20/12 é a de janeiro.
+ */
+export function openInvoiceMonth(closingDay: number, dueDay: number, today: string = todayISO()): string {
+  const [y, m] = today.split('-').map(Number)
+  // Fatura cujo fechamento cai no mês de hoje
+  const closesThisMonth = closingDay < dueDay ? { year: y, month: m } : addMonths(y, m, 1)
+  const closingThisMonth = clampDay(y, m, closingDay)
+  const target = today <= closingThisMonth ? closesThisMonth : addMonths(closesThisMonth.year, closesThisMonth.month, 1)
+  return `${target.year}-${String(target.month).padStart(2, '0')}`
+}
+
+function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number)
+  const r = addMonths(y, m, delta)
+  return `${r.year}-${String(r.month).padStart(2, '0')}`
+}
+
+export interface InvoiceListItem extends Omit<InvoiceSummary, 'transactions'> {
+  transactionCount: number
+}
+
+export interface InvoicesOverview {
+  accountId: string
+  openMonth: string            // fatura que está recebendo compras hoje
+  creditLimit: number | null
+  usage: number                // limite usado (inclui parcelas futuras)
+  available: number | null     // limite disponível
+  invoices: InvoiceListItem[]  // fatura anterior, a aberta e as próximas
+}
+
+/**
+ * Linha do tempo das faturas de um cartão: a anterior (para pagar), a aberta e
+ * as próximas `months - 1` (com o peso das parcelas futuras).
+ */
+export async function listInvoices(accountId: string, userId: string, months = 6): Promise<InvoicesOverview> {
+  const [account] = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)))
+    .limit(1)
+  if (!account) throw makeError(404, 'NOT_FOUND', 'Conta não encontrada.')
+  if (account.type !== 'cartao') throw makeError(422, 'NOT_A_CARD', 'A conta informada não é um cartão de crédito.')
+
+  const openMonth = openInvoiceMonth(account.closingDay ?? 1, account.dueDay ?? 10)
+  const list: InvoiceListItem[] = []
+  for (let i = -1; i < months; i++) {
+    const { transactions: txs, ...rest } = await getInvoice(accountId, shiftMonth(openMonth, i), userId)
+    list.push({ ...rest, transactionCount: txs.length })
+  }
+
+  const usage = await getCardUsage(accountId, userId)
+  const creditLimit = account.creditLimit ?? null
+  return {
+    accountId,
+    openMonth,
+    creditLimit,
+    usage,
+    available: creditLimit != null ? creditLimit - usage : null,
+    invoices: list,
+  }
+}
+
+export interface PayInvoiceData {
+  month: string          // YYYY-MM da fatura
+  fromAccountId: string  // conta de onde sai o pagamento
+  amount?: number        // centavos (padrão: o que falta pagar)
+  date?: string          // padrão: hoje
+}
+
+/** Paga (total ou parcialmente) uma fatura: transferência da conta para o cartão. */
+export async function payInvoice(accountId: string, data: PayInvoiceData, userId: string): Promise<InvoiceSummary> {
+  const invoice = await getInvoice(accountId, data.month, userId)
+  const amount = data.amount ?? invoice.remaining
+  if (!amount || amount <= 0) {
+    throw makeError(422, 'NOTHING_TO_PAY', 'Esta fatura não tem valor a pagar.')
+  }
+  const [mm, yyyy] = [data.month.slice(5, 7), data.month.slice(0, 4)]
+  const result = await createTransfer(
+    {
+      fromAccountId: data.fromAccountId,
+      toAccountId: accountId,
+      amount,
+      date: data.date ?? todayISO(),
+      description: `Pagamento fatura ${mm}/${yyyy}`,
+    },
+    userId,
+  )
+  await db
+    .update(transactions)
+    .set({ invoiceMonth: data.month })
+    .where(and(eq(transactions.transferId, result.transferId), eq(transactions.userId, userId)))
+  return getInvoice(accountId, data.month, userId)
+}
+
+export interface InvoiceDue {
+  accountId: string
+  accountName: string
+  referenceMonth: string
+  dueDate: string
+  remaining: number
+  status: InvoiceStatus
+}
+
+/**
+ * Faturas fechadas e não quitadas de todos os cartões do usuário (inclui as
+ * vencidas), com vencimento até `untilISO`. Usado em contas a pagar e alertas.
+ */
+export async function listUnpaidInvoices(userId: string, untilISO: string): Promise<InvoiceDue[]> {
+  const cards = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), eq(accounts.type, 'cartao'), eq(accounts.archived, false)))
+  const out: InvoiceDue[] = []
+  for (const card of cards) {
+    const open = openInvoiceMonth(card.closingDay ?? 1, card.dueDay ?? 10)
+    // A fatura anterior à aberta (fechada) e a de antes (pode estar vencida)
+    for (const ym of [shiftMonth(open, -2), shiftMonth(open, -1)]) {
+      const inv = await getInvoice(card.id, ym, userId)
+      if (!['fechada', 'parcial', 'vencida'].includes(inv.status)) continue
+      if (inv.dueDate > untilISO) continue
+      out.push({
+        accountId: card.id,
+        accountName: card.name,
+        referenceMonth: ym,
+        dueDate: inv.dueDate,
+        remaining: inv.remaining,
+        status: inv.status,
+      })
+    }
+  }
+  return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate))
 }

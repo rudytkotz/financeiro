@@ -1,6 +1,7 @@
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, gte, isNull, sql, inArray } from 'drizzle-orm'
 import { db } from '../db/index.js'
-import { recurringTransactions, transactions, categories } from '../db/schema.js'
+import { recurringTransactions, transactions, categories, accounts } from '../db/schema.js'
+import { currentMonthISO, todayISO } from '../lib/dates.js'
 import type { RecurringTransaction } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
@@ -71,6 +72,8 @@ export async function createRecurring(data: CreateRecurringData, userId: string)
       userId,
     })
     .returning()
+  // Já gera as ocorrências do mês atual e do próximo
+  await materializeUpcoming(userId)
   return created
 }
 
@@ -110,7 +113,62 @@ export async function updateRecurring(id: string, data: UpdateRecurringData, use
     .set(updates)
     .where(and(eq(recurringTransactions.id, id), eq(recurringTransactions.userId, userId)))
     .returning()
+
+  await syncPendingOccurrences(updated, userId)
+  await materializeUpcoming(userId)
   return updated
+}
+
+/**
+ * Ao editar um modelo, as ocorrências ainda não pagas de hoje em diante
+ * acompanham a mudança (valor, descrição, categoria, conta, dia...). Se o
+ * modelo foi pausado ou o período não cobre mais o mês, essas ocorrências
+ * pendentes são removidas. O que já foi pago fica como está (histórico).
+ */
+async function syncPendingOccurrences(model: RecurringTransaction, userId: string): Promise<void> {
+  const today = todayISO()
+  const pending = await db
+    .select({ id: transactions.id, referenceMonth: transactions.referenceMonth })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.recurringId, model.id),
+        eq(transactions.userId, userId),
+        eq(transactions.paid, false),
+        isNull(transactions.deletedAt),
+        gte(transactions.date, today),
+      ),
+    )
+  if (pending.length === 0) return
+
+  const toRemove: string[] = []
+  for (const occ of pending) {
+    const ym = occ.referenceMonth ?? ''
+    const covered = model.active && model.startMonth <= ym && (!model.endMonth || ym <= model.endMonth)
+    if (!covered) {
+      toRemove.push(occ.id)
+      continue
+    }
+    const [y, m] = ym.split('-').map(Number)
+    const day = clampDay(y, m, model.dayOfMonth)
+    await db
+      .update(transactions)
+      .set({
+        description: model.description,
+        amount: model.amount,
+        kind: model.kind,
+        categoryId: model.categoryId,
+        accountId: model.accountId,
+        dependentId: model.dependentId,
+        paymentMethod: model.paymentMethod,
+        date: `${ym}-${String(day).padStart(2, '0')}`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, occ.id), eq(transactions.userId, userId)))
+  }
+  if (toRemove.length > 0) {
+    await db.delete(transactions).where(and(eq(transactions.userId, userId), inArray(transactions.id, toRemove)))
+  }
 }
 
 export async function deleteRecurring(id: string, userId: string): Promise<void> {
@@ -123,6 +181,15 @@ export async function deleteRecurring(id: string, userId: string): Promise<void>
 
   // Desvincula as transações já geradas (mantém o histórico) e remove o modelo
   await db.transaction(async (tx) => {
+    // Ocorrências futuras ainda não pagas deixam de existir junto com o modelo
+    await tx.delete(transactions).where(
+      and(
+        eq(transactions.recurringId, id),
+        eq(transactions.userId, userId),
+        eq(transactions.paid, false),
+        gte(transactions.date, todayISO()),
+      ),
+    )
     await tx.update(transactions).set({ recurringId: null })
       .where(and(eq(transactions.recurringId, id), eq(transactions.userId, userId)))
     await tx.delete(recurringTransactions)
@@ -177,6 +244,14 @@ export async function materializeMonth(month: string, userId: string): Promise<n
 
   const alreadyMaterialized = new Set(existing.map((e) => e.recurringId))
 
+  // Ocorrências em cartão contam como compra realizada (quem fica a pagar é a
+  // fatura); as demais nascem "a pagar" / "a receber".
+  const cardRows = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), eq(accounts.type, 'cartao')))
+  const cardIds = new Set(cardRows.map((c) => c.id))
+
   const [year, mon] = month.split('-').map(Number)
   const rows = applicable
     .filter((m) => !alreadyMaterialized.has(m.id))
@@ -196,6 +271,8 @@ export async function materializeMonth(month: string, userId: string): Promise<n
         importId: null as string | null,
         referenceMonth: month,
         recurringId: m.id,
+        paid: m.accountId ? cardIds.has(m.accountId) : false,
+        paidAt: m.accountId && cardIds.has(m.accountId) ? date : null,
         userId,
       }
     })
@@ -217,4 +294,37 @@ export async function assertCategoryOwnership(categoryId: string | null | undefi
     .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
     .limit(1)
   if (!cat) throw makeError(422, 'CATEGORY_NOT_FOUND', 'Categoria não encontrada.')
+}
+
+function nextMonthOf(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
+/** Gera (idempotente) as ocorrências do mês atual e do próximo de um usuário. */
+export async function materializeUpcoming(userId: string): Promise<number> {
+  const month = currentMonthISO()
+  const a = await materializeMonth(month, userId)
+  const b = await materializeMonth(nextMonthOf(month), userId)
+  return a + b
+}
+
+/**
+ * Gera as ocorrências do mês atual e do próximo para todos os usuários com
+ * recorrentes ativas. Chamado pelo agendador interno (lib/scheduler.ts).
+ */
+export async function materializeUpcomingForAllUsers(): Promise<{ users: number; created: number }> {
+  const rows = await db
+    .selectDistinct({ userId: recurringTransactions.userId })
+    .from(recurringTransactions)
+    .where(eq(recurringTransactions.active, true))
+  let created = 0
+  for (const r of rows) {
+    try {
+      created += await materializeUpcoming(r.userId)
+    } catch (err) {
+      console.error('Falha ao gerar recorrentes do usuário', r.userId, err)
+    }
+  }
+  return { users: rows.length, created }
 }

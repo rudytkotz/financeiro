@@ -33,6 +33,7 @@ export const createTransactionSchema = z.object({
   tags,
   attachmentUrl,
   attachmentName,
+  paid: z.boolean().optional(),
 })
 
 export const updateTransactionSchema = z.object({
@@ -48,6 +49,63 @@ export const updateTransactionSchema = z.object({
   tags,
   attachmentUrl,
   attachmentName,
+  paid: z.boolean().optional(),
+  paidAt: dateISO.nullable().optional(),
+})
+
+export const payTransactionSchema = z.object({
+  paidAt: dateISO.optional(),
+  amount: z.number().int().refine((n) => n !== 0, 'O valor não pode ser zero.').optional(),
+  accountId: uuid.nullable().optional(),
+})
+
+export const billsQuerySchema = z.object({
+  days: z.coerce.number().int().min(0).max(90).optional(),
+})
+
+export const reviewBatchSchema = z.object({
+  ids: z.array(uuid).min(1).max(1000),
+  categoryId: uuid.nullable().optional(),
+  dependentId: uuid.nullable().optional(),
+})
+
+// ---------------------------------------------------------------------------
+// Regras de categorização
+// ---------------------------------------------------------------------------
+
+export const createRuleSchema = z
+  .object({
+    matchText: z.string().trim().min(2, 'O texto da regra deve ter pelo menos 2 caracteres.').max(100),
+    categoryId: uuid.nullable().optional(),
+    dependentId: uuid.nullable().optional(),
+    accountId: uuid.nullable().optional(),
+  })
+  .refine((r) => r.categoryId || r.dependentId || r.accountId, 'Escolha ao menos uma ação: categoria, dependente ou conta.')
+
+export const updateRuleSchema = z.object({
+  matchText: z.string().trim().min(2).max(100).optional(),
+  categoryId: uuid.nullable().optional(),
+  dependentId: uuid.nullable().optional(),
+  accountId: uuid.nullable().optional(),
+})
+
+export const applyRulesSchema = z.object({
+  onlyUncategorized: z.boolean().optional(),
+})
+
+// ---------------------------------------------------------------------------
+// Fatura do cartão
+// ---------------------------------------------------------------------------
+
+export const payInvoiceSchema = z.object({
+  month: month,
+  fromAccountId: uuid,
+  amount: z.number().int().positive('O valor deve ser maior que zero.').optional(),
+  date: dateISO.optional(),
+})
+
+export const invoicesQuerySchema = z.object({
+  months: z.coerce.number().int().min(1).max(12).optional(),
 })
 
 export const associateDependentSchema = z.object({

@@ -123,6 +123,7 @@ export async function getCashFlowForecast(month: string, userId: string): Promis
       eq(transactions.referenceMonth, month),
       isNull(transactions.deletedAt),
       ne(transactions.kind, 'transfer'),
+      eq(transactions.paid, true),
     ))
 
   const realizedExpenses = Number(realized.exp)
@@ -156,6 +157,29 @@ export async function getCashFlowForecast(month: string, userId: string): Promis
       amount: m.kind === 'receita' ? -m.amount : m.amount, // saída positiva, entrada negativa
       date: clampDay(month, m.dayOfMonth),
       kind: m.kind === 'receita' ? 'renda' : 'recorrente',
+    })
+  }
+
+  // Lançamentos do mês ainda não pagos/recebidos (fora de cartão: no cartão
+  // quem fica a pagar é a fatura)
+  const cardIds = new Set(accounts.filter((a) => a.type === 'cartao').map((a) => a.id))
+  const unpaid = await db
+    .select()
+    .from(transactions)
+    .where(and(
+      eq(transactions.userId, userId),
+      eq(transactions.referenceMonth, month),
+      isNull(transactions.deletedAt),
+      eq(transactions.paid, false),
+      ne(transactions.kind, 'transfer'),
+    ))
+  for (const t of unpaid) {
+    if (t.accountId && cardIds.has(t.accountId)) continue
+    pendingItems.push({
+      description: t.description,
+      amount: t.kind === 'receita' ? -t.amount : t.amount,
+      date: t.date,
+      kind: t.kind === 'receita' ? 'renda' : 'recorrente',
     })
   }
 

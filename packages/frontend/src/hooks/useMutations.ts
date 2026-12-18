@@ -16,6 +16,13 @@ import type {
 
 // --- Transactions ---
 
+/** Listas que mudam quando um lançamento muda (status, saldo, revisão). */
+function invalidateSideLists(queryClient: ReturnType<typeof useQueryClient>) {
+  for (const key of ['bills', 'review', 'accounts', 'invoice', 'invoices', 'alerts']) {
+    queryClient.invalidateQueries({ queryKey: [key] })
+  }
+}
+
 export function useCreateTransaction() {
   const queryClient = useQueryClient()
   return useMutation<Transaction, Error, CreateTransactionPayload>({
@@ -26,6 +33,7 @@ export function useCreateTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateSideLists(queryClient)
     },
   })
 }
@@ -53,6 +61,7 @@ export function useUpdateTransaction() {
       )
       // Dashboard can be a background refresh — no need to block UX
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateSideLists(queryClient)
     },
   })
 }
@@ -67,6 +76,7 @@ export function useDeleteTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateSideLists(queryClient)
     },
   })
 }
@@ -82,6 +92,7 @@ export function useDeleteAllTransactions() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateSideLists(queryClient)
     },
   })
 }
@@ -105,6 +116,7 @@ export function useSetTransactionDependent() {
         }
       )
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      invalidateSideLists(queryClient)
     },
   })
 }

@@ -1,11 +1,17 @@
 import * as TelegramBotModule from 'node-telegram-bot-api'
 // Handle both default and named exports (CJS/ESM interop)
 const TelegramBot = (TelegramBotModule as any).default ?? TelegramBotModule
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, isNull, desc } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
 import { todayISO, currentMonthISO } from '../lib/dates.js'
-import { users, telegramLinks, transactions, dependents } from '../db/schema.js'
+import { users, telegramLinks, transactions, dependents, accounts, categories } from '../db/schema.js'
+import { parseMessage, findCategoryByHint } from '../lib/telegramParser.js'
+import { normalizeText } from '../lib/text.js'
+import { loadRuleMatcher } from './ruleService.js'
+import { createTransaction, listBills } from './transactionService.js'
+import { listAccounts } from './accountService.js'
+import { getCardUsage, listInvoices } from './invoiceService.js'
 import { getAlerts, formatAlertsMessage } from './alertService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
 
@@ -56,74 +62,73 @@ function registerLinkFailure(chatId: string): void {
   }
 }
 
-const PAYMENT_PREFIXES: Record<string, string> = {
-  pix: 'pix',
-  deb: 'debito',
-  debito: 'debito',
-  din: 'dinheiro',
-  dinheiro: 'dinheiro',
-  cred: 'credito',
-  credito: 'credito',
-}
-
 // Data/mês no fuso de Brasília (o servidor roda em UTC)
 const getCurrentMonth = currentMonthISO
 const getCurrentDate = todayISO
 
-/**
- * Parse a transaction message.
- * Formats:
- *   150,50 ifood
- *   150,50 ifood @maria
- *   pix 800 aluguel
- *   pix 800 aluguel @joao
- *   -50 reembolso uber
- *   deb 25,90 padaria @filho
- */
-function parseMessage(text: string): { amount: number; description: string; paymentMethod: string; dependentName: string | null } | null {
-  const parts = text.trim().split(/\s+/)
-  if (parts.length < 2) return null
-
-  let paymentMethod = 'credito'
-  let startIdx = 0
-
-  // Check if first word is a payment type prefix
-  const firstLower = parts[0].toLowerCase()
-  if (PAYMENT_PREFIXES[firstLower]) {
-    paymentMethod = PAYMENT_PREFIXES[firstLower]
-    startIdx = 1
-  }
-
-  if (parts.length <= startIdx) return null
-
-  // Next part should be the amount
-  const amountStr = parts[startIdx].replace(/\./g, '').replace(',', '.')
-  const amount = Number(amountStr)
-  if (isNaN(amount) || amount === 0) return null
-
-  // Rest is description + optional @dependente
-  const restParts = parts.slice(startIdx + 1)
-  let dependentName: string | null = null
-  const descParts: string[] = []
-
-  for (const part of restParts) {
-    if (part.startsWith('@')) {
-      dependentName = part.slice(1) // remove @
-    } else {
-      descParts.push(part)
-    }
-  }
-
-  const description = descParts.join(' ')
-  if (!description) return null
-
-  return {
-    amount: Math.round(amount * 100),
-    description,
-    paymentMethod,
-    dependentName,
-  }
+function brl(cents: number): string {
+  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
+
+function ddmm(dateISO: string): string {
+  return `${dateISO.slice(8, 10)}/${dateISO.slice(5, 7)}`
+}
+
+async function linkedUserId(chatId: number | string): Promise<string | null> {
+  const [link] = await db
+    .select({ userId: telegramLinks.userId })
+    .from(telegramLinks)
+    .where(eq(telegramLinks.chatId, String(chatId)))
+    .limit(1)
+  return link?.userId ?? null
+}
+
+// Escolha de dependente pendente (botões): chave curta → lançamento(s)
+interface PendingDependent {
+  userId: string
+  transactionId: string
+  purchaseId: string | null
+  name: string
+  options: { id: string; name: string }[]
+  expires: number
+}
+const pendingDependents = new Map<string, PendingDependent>()
+
+function rememberPending(p: Omit<PendingDependent, 'expires'>): string {
+  const now = Date.now()
+  for (const [k, v] of pendingDependents) if (v.expires < now) pendingDependents.delete(k)
+  const key = Math.random().toString(36).slice(2, 10)
+  pendingDependents.set(key, { ...p, expires: now + 60 * 60 * 1000 })
+  return key
+}
+
+async function setDependentOnPurchase(p: PendingDependent, dependentId: string): Promise<void> {
+  const where = p.purchaseId
+    ? and(eq(transactions.purchaseId, p.purchaseId), eq(transactions.userId, p.userId))
+    : and(eq(transactions.id, p.transactionId), eq(transactions.userId, p.userId))
+  await db.update(transactions).set({ dependentId, updatedAt: new Date() }).where(where)
+}
+
+const HELP_TEXT =
+  `🏦 *Financeiro Bot*\n\n` +
+  `*Lançar:* envie \`valor descrição\`\n` +
+  `• \`150,50 ifood\` — despesa no crédito\n` +
+  `• \`pix 800 aluguel\` — pix (também \`deb\`, \`din\`, \`cred\`)\n` +
+  `• \`+3500 salário\` — receita\n` +
+  `• \`-50 estorno uber\` — reembolso\n` +
+  `• \`45 almoço #alimentação\` — com categoria\n` +
+  `• \`45 almoço nubank\` — na conta/cartão (nome no fim)\n` +
+  `• \`80 mercado ontem\` ou \`15/12\` — outra data\n` +
+  `• \`1200 tv 10x\` — parcelado\n` +
+  `• \`150 ifood @maria\` — com dependente\n\n` +
+  `*Consultar:*\n` +
+  `• /saldo — saldo das contas\n` +
+  `• /fatura — faturas dos cartões\n` +
+  `• /mes — resumo do mês\n` +
+  `• /contas — contas a pagar\n` +
+  `• /alertas — alertas financeiros\n` +
+  `• /desfazer — apaga o último lançamento feito aqui\n\n` +
+  `*Conta:* /vincular usuario senha · /desvincular · /status · /novasenha novaSenha`
 
 export function startTelegramBot() {
   const token = process.env.TELEGRAM_BOT_TOKEN
@@ -137,25 +142,8 @@ export function startTelegramBot() {
   console.log('🤖 Telegram bot started')
 
   // /start command
-  bot.onText(/\/start/, (msg: any) => {
-    void safeSend(bot, msg.chat.id,
-      `🏦 *Financeiro Bot*\n\n` +
-      `Comandos:\n` +
-      `• /vincular usuario senha — vincular conta\n` +
-      `• /desvincular — remover vínculo\n` +
-      `• /status — ver conta vinculada\n` +
-      `• /alertas — ver seus alertas financeiros\n` +
-      `• /novasenha novaSenha — redefinir sua senha\n\n` +
-      `Para lançar transação, envie:\n` +
-      `• \`150,50 ifood\` — crédito\n` +
-      `• \`pix 800 aluguel\` — pix\n` +
-      `• \`deb 25,90 padaria\` — débito\n` +
-      `• \`din 10 estacionamento\` — dinheiro\n` +
-      `• \`-50 reembolso\` — valor negativo\n` +
-      `• \`150 ifood @maria\` — com dependente\n\n` +
-      `Use @nome no final para atribuir a um dependente.`,
-      { parse_mode: 'Markdown' }
-    )
+  bot.onText(/^\/(start|ajuda|help)\b/, (msg: any) => {
+    void safeSend(bot, msg.chat.id, HELP_TEXT, { parse_mode: 'Markdown' })
   })
 
   // /vincular command
@@ -286,77 +274,306 @@ export function startTelegramBot() {
     }
   })
 
-  // Transaction messages (not commands)
+  // /saldo — saldo atual e previsto das contas
+  bot.onText(/^\/saldo\b/, async (msg: any) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    try {
+      const list = (await listAccounts(userId)).filter((a) => !a.archived)
+      if (list.length === 0) return void safeSend(bot, msg.chat.id, 'Você ainda não cadastrou contas no app.')
+      const lines: string[] = ['💰 *Saldos*']
+      let total = 0
+      for (const a of list.filter((x) => x.type !== 'cartao')) {
+        total += a.currentBalance
+        const proj = a.projectedBalance !== a.currentBalance ? ` (fim do mês: ${brl(a.projectedBalance)})` : ''
+        lines.push(`• ${escapeMarkdown(a.name)}: ${brl(a.currentBalance)}${proj}`)
+      }
+      lines.push(`*Total:* ${brl(total)}`)
+      const cards = list.filter((x) => x.type === 'cartao')
+      if (cards.length > 0) {
+        lines.push('', '💳 *Cartões* (limite usado)')
+        for (const c of cards) {
+          const usage = await getCardUsage(c.id, userId)
+          const lim = c.creditLimit ? ` de ${brl(c.creditLimit)}` : ''
+          lines.push(`• ${escapeMarkdown(c.name)}: ${brl(usage)}${lim}`)
+        }
+      }
+      void safeSend(bot, msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown' })
+    } catch (err) {
+      console.error('Telegram /saldo error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao buscar saldos.')
+    }
+  })
+
+  // /fatura — fatura aberta e a última fechada de cada cartão
+  bot.onText(/^\/fatura\b/, async (msg: any) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    try {
+      const cards = (await listAccounts(userId)).filter((a) => a.type === 'cartao' && !a.archived)
+      if (cards.length === 0) return void safeSend(bot, msg.chat.id, 'Nenhum cartão cadastrado no app.')
+      const STATUS: Record<string, string> = { aberta: 'aberta', fechada: 'fechada', parcial: 'paga em parte', paga: 'paga ✅', vencida: 'VENCIDA ⚠️', vazia: 'sem gastos' }
+      const lines: string[] = ['💳 *Faturas*']
+      for (const c of cards) {
+        const ov = await listInvoices(c.id, userId, 1)
+        lines.push('', `*${escapeMarkdown(c.name)}*`)
+        for (const inv of ov.invoices) {
+          const falta = inv.status !== 'paga' && inv.paidAmount > 0 ? ` · falta ${brl(inv.remaining)}` : ''
+          lines.push(`• ${inv.referenceMonth.slice(5)}/${inv.referenceMonth.slice(0, 4)}: ${brl(inv.total)} — ${STATUS[inv.status]} (vence ${ddmm(inv.dueDate)})${falta}`)
+        }
+        if (ov.available != null) lines.push(`Limite disponível: ${brl(ov.available)}`)
+      }
+      void safeSend(bot, msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown' })
+    } catch (err) {
+      console.error('Telegram /fatura error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao buscar faturas.')
+    }
+  })
+
+  // /mes — resumo do mês atual
+  bot.onText(/^\/mes\b/, async (msg: any) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    try {
+      const month = getCurrentMonth()
+      const rows = await db
+        .select({
+          kind: transactions.kind,
+          categoryName: categories.name,
+          total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+        })
+        .from(transactions)
+        .leftJoin(categories, eq(transactions.categoryId, categories.id))
+        .where(and(
+          eq(transactions.userId, userId),
+          eq(transactions.referenceMonth, month),
+          isNull(transactions.deletedAt),
+        ))
+        .groupBy(transactions.kind, categories.name)
+      const despesas = rows.filter((r) => r.kind === 'despesa')
+      const gasto = despesas.reduce((s, r) => s + Number(r.total), 0)
+      const recebido = rows.filter((r) => r.kind === 'receita').reduce((s, r) => s + Number(r.total), 0)
+      const top = despesas
+        .map((r) => ({ name: r.categoryName ?? 'Sem categoria', total: Number(r.total) }))
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 5)
+      const lines = [
+        `📊 *Resumo de ${month.slice(5)}/${month.slice(0, 4)}*`,
+        `Receitas: ${brl(recebido)}`,
+        `Despesas: ${brl(gasto)}`,
+        `Saldo do mês: ${brl(recebido - gasto)}`,
+      ]
+      if (top.length > 0) {
+        lines.push('', '*Maiores categorias*')
+        for (const t of top) lines.push(`• ${escapeMarkdown(t.name)}: ${brl(t.total)}`)
+      }
+      void safeSend(bot, msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown' })
+    } catch (err) {
+      console.error('Telegram /mes error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao montar o resumo.')
+    }
+  })
+
+  // /contas — contas a pagar (vencidas e próximos 7 dias)
+  bot.onText(/^\/contas\b/, async (msg: any) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    try {
+      const bills = await listBills(userId, 7)
+      const pay = [...bills.overdue, ...bills.upcoming].filter((t) => t.kind === 'despesa')
+      if (pay.length === 0 && bills.invoices.length === 0) {
+        return void safeSend(bot, msg.chat.id, '✅ Nenhuma conta a pagar nos próximos 7 dias.')
+      }
+      const lines = ['🧾 *Contas a pagar*']
+      for (const inv of bills.invoices) {
+        const late = inv.dueDate < bills.today ? ' ⚠️ vencida' : ''
+        lines.push(`• ${ddmm(inv.dueDate)} — Fatura ${escapeMarkdown(inv.accountName)}: ${brl(inv.remaining)}${late}`)
+      }
+      for (const t of pay) {
+        const late = t.date < bills.today ? ' ⚠️ vencida' : ''
+        lines.push(`• ${ddmm(t.date)} — ${escapeMarkdown(t.description)}: ${brl(t.amount)}${late}`)
+      }
+      lines.push('', 'Marque como pago no app, em Transações › A pagar.')
+      void safeSend(bot, msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown' })
+    } catch (err) {
+      console.error('Telegram /contas error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao buscar as contas.')
+    }
+  })
+
+  // /desfazer — apaga (lixeira) o último lançamento feito pelo Telegram
+  bot.onText(/^\/desfazer\b/, async (msg: any) => {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) return void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+    try {
+      const [last] = await db
+        .select()
+        .from(transactions)
+        .where(and(eq(transactions.userId, userId), eq(transactions.source, 'telegram'), isNull(transactions.deletedAt)))
+        .orderBy(desc(transactions.createdAt))
+        .limit(1)
+      if (!last) return void safeSend(bot, msg.chat.id, 'Nada para desfazer.')
+      const where = last.purchaseId
+        ? and(eq(transactions.purchaseId, last.purchaseId), eq(transactions.userId, userId))
+        : and(eq(transactions.id, last.id), eq(transactions.userId, userId))
+      await db.update(transactions).set({ deletedAt: new Date(), updatedAt: new Date() }).where(where)
+      void safeSend(bot, msg.chat.id, `🗑️ Desfeito: ${last.description} (${brl(Math.abs(last.amount))}). Está na lixeira do app.`)
+    } catch (err) {
+      console.error('Telegram /desfazer error:', err)
+      void safeSend(bot, msg.chat.id, '❌ Erro ao desfazer.')
+    }
+  })
+
+  // Botões: escolher/criar dependente de um lançamento
+  bot.on('callback_query', async (query: any) => {
+    const data: string = query.data ?? ''
+    const chatId = query.message?.chat?.id
+    const answer = (text?: string) => bot.answerCallbackQuery(query.id, text ? { text } : undefined).catch(() => {})
+    const m = /^dep:([a-z0-9]+):(new|none|\d+)$/.exec(data)
+    if (!m || chatId == null) return void answer()
+    const pending = pendingDependents.get(m[1])
+    const userId = await linkedUserId(chatId)
+    if (!pending || pending.userId !== userId) return void answer('Essa opção expirou.')
+    pendingDependents.delete(m[1])
+    try {
+      let label = ''
+      if (m[2] === 'new') {
+        const [created] = await db.insert(dependents).values({ name: pending.name, userId: pending.userId }).returning()
+        await setDependentOnPurchase(pending, created.id)
+        label = `Dependente "${pending.name}" criado e associado.`
+      } else if (m[2] !== 'none') {
+        const opt = pending.options[Number(m[2])]
+        if (opt) {
+          await setDependentOnPurchase(pending, opt.id)
+          label = `Associado a ${opt.name}.`
+        }
+      } else {
+        label = 'Mantido sem dependente.'
+      }
+      void answer(label)
+      if (query.message?.message_id) {
+        bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: query.message.message_id }).catch(() => {})
+      }
+      if (label) void safeSend(bot, chatId, `👤 ${label}`)
+    } catch (err) {
+      console.error('Telegram callback error:', err)
+      void answer('Erro ao salvar.')
+    }
+  })
+
+  // Mensagens de lançamento (não comandos)
   bot.on('message', async (msg: any) => {
     if (!msg.text || msg.text.startsWith('/')) return
 
-    const chatId = String(msg.chat.id)
-
-    // Get linked user
-    const [link] = await db
-      .select({ userId: telegramLinks.userId })
-      .from(telegramLinks)
-      .where(eq(telegramLinks.chatId, chatId))
-      .limit(1)
-
-    if (!link) {
+    const userId = await linkedUserId(msg.chat.id)
+    if (!userId) {
       void safeSend(bot, msg.chat.id, '❌ Vincule sua conta primeiro: /vincular usuario senha')
       return
     }
 
-    // Parse message
-    const parsed = parseMessage(msg.text)
-    if (!parsed) {
-      void safeSend(bot, msg.chat.id, '❓ Formato inválido.\nExemplo: `150,50 ifood` ou `pix 800 aluguel @maria`', { parse_mode: 'Markdown' })
-      return
-    }
-
-    // Resolve dependent if specified
-    let dependentId: string | null = null
-    if (parsed.dependentName) {
-      const [dep] = await db
-        .select({ id: dependents.id })
-        .from(dependents)
-        .where(and(eq(dependents.userId, link.userId), sql`lower(${dependents.name}) = lower(${parsed.dependentName})`))
-        .limit(1)
-
-      if (dep) {
-        dependentId = dep.id
-      } else {
-        // Auto-create dependent
-        const [created] = await db
-          .insert(dependents)
-          .values({ name: parsed.dependentName, userId: link.userId })
-          .returning()
-        dependentId = created.id
-      }
-    }
-
-    // Insert transaction
     try {
-      await db.insert(transactions).values({
-        date: getCurrentDate(),
-        description: parsed.description,
-        amount: parsed.amount,
-        categoryId: null,
-        dependentId,
-        source: 'manual',
-        importId: null,
-        paymentMethod: parsed.paymentMethod,
-        referenceMonth: getCurrentMonth(),
-        userId: link.userId,
-      })
+      const [accountRows, categoryRows, dependentRows] = await Promise.all([
+        db.select({ id: accounts.id, name: accounts.name, type: accounts.type, archived: accounts.archived })
+          .from(accounts).where(eq(accounts.userId, userId)),
+        db.select({ id: categories.id, name: categories.name }).from(categories).where(eq(categories.userId, userId)),
+        db.select({ id: dependents.id, name: dependents.name }).from(dependents).where(eq(dependents.userId, userId)),
+      ])
+      const activeAccounts = accountRows.filter((a) => !a.archived)
 
-      const formattedAmount = (parsed.amount / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-      const typeLabel = parsed.paymentMethod === 'credito' ? '💳' : parsed.paymentMethod === 'pix' ? '📱' : parsed.paymentMethod === 'debito' ? '👛' : '💵'
-      const depLabel = parsed.dependentName ? ` → ${parsed.dependentName}` : ''
+      const parsed = parseMessage(msg.text, { today: getCurrentDate(), accounts: activeAccounts })
+      if (!parsed) {
+        void safeSend(bot, msg.chat.id, '❓ Não entendi.\nExemplos: `150,50 ifood`, `pix 800 aluguel @maria`, `+3500 salário`. Envie /ajuda para ver tudo.', { parse_mode: 'Markdown' })
+        return
+      }
 
-      void safeSend(bot, msg.chat.id,
-        `✅ Lançado!\n${typeLabel} ${formattedAmount} — ${parsed.description}${depLabel}`,
+      // Categoria: #texto > regra automática
+      const rule = (await loadRuleMatcher(userId))(parsed.description)
+      let categoryId: string | null = null
+      let categoryName: string | null = null
+      let categoryNotFound = false
+      if (parsed.categoryHint) {
+        const cat = findCategoryByHint(parsed.categoryHint, categoryRows)
+        if (cat) {
+          categoryId = cat.id
+          categoryName = cat.name
+        } else {
+          categoryNotFound = true
+        }
+      }
+      if (!categoryId && rule?.categoryId) {
+        categoryId = rule.categoryId
+        categoryName = categoryRows.find((c) => c.id === categoryId)?.name ?? null
+      }
+
+      // Conta: nome na mensagem > regra
+      const accountId = parsed.accountId ?? rule?.accountId ?? null
+      const account = accountRows.find((a) => a.id === accountId) ?? null
+      const paymentMethod = parsed.paymentMethod ?? (account ? (account.type === 'cartao' ? 'credito' : 'debito') : 'credito')
+
+      // Dependente: só os que já existem (um @nome digitado errado não cria outro)
+      let dependentId: string | null = null
+      let dependentLabel: string | null = null
+      let unknownDependent: string | null = null
+      if (parsed.dependentName) {
+        const wanted = normalizeText(parsed.dependentName)
+        const dep = dependentRows.find((d) => normalizeText(d.name) === wanted)
+        if (dep) {
+          dependentId = dep.id
+          dependentLabel = dep.name
+        } else {
+          unknownDependent = parsed.dependentName
+        }
+      } else if (rule?.dependentId) {
+        dependentId = rule.dependentId
+        dependentLabel = dependentRows.find((d) => d.id === dependentId)?.name ?? null
+      }
+
+      const created = await createTransaction(
+        {
+          date: parsed.date,
+          description: parsed.description,
+          amount: parsed.amount,
+          categoryId,
+          dependentId,
+          accountId,
+          kind: parsed.kind,
+          operationType: parsed.amount < 0 ? 'reembolso' : 'despesa',
+          installmentTotal: parsed.installments,
+          paymentMethod,
+          paid: true,
+        },
+        userId,
+        { source: 'telegram', needsReview: !parsed.categoryHint || !categoryId, allowUncategorized: true },
       )
+
+      const icon = parsed.kind === 'receita' ? '💵' : paymentMethod === 'credito' ? '💳' : paymentMethod === 'pix' ? '📱' : paymentMethod === 'debito' ? '👛' : '💸'
+      const lines = [`✅ Lançado! ${icon} ${brl(Math.abs(parsed.amount))} — ${parsed.description}`]
+      if (parsed.installments > 1) lines.push(`🔁 ${parsed.installments}x de ${brl(Math.round(Math.abs(parsed.amount) / parsed.installments))}`)
+      if (parsed.amount < 0) lines.push('↩️ Reembolso')
+      if (parsed.date !== getCurrentDate()) lines.push(`📅 ${ddmm(parsed.date)}`)
+      if (account) lines.push(`🏦 ${account.name}`)
+      lines.push(categoryName ? `🏷️ ${categoryName}` : '🏷️ Sem categoria — revise no app')
+      if (categoryNotFound) lines.push(`(categoria "${parsed.categoryHint}" não encontrada)`)
+      if (dependentLabel) lines.push(`👤 ${dependentLabel}`)
+
+      if (unknownDependent) {
+        const options = dependentRows.slice(0, 6)
+        const key = rememberPending({ userId, transactionId: created.id, purchaseId: created.purchaseId, name: unknownDependent.slice(0, 50), options })
+        const keyboard = [
+          [{ text: `➕ Criar "${unknownDependent.slice(0, 30)}"`, callback_data: `dep:${key}:new` }],
+          ...options.map((o, i) => [{ text: `👤 ${o.name}`, callback_data: `dep:${key}:${i}` }]),
+          [{ text: 'Sem dependente', callback_data: `dep:${key}:none` }],
+        ]
+        lines.push(`❓ Não encontrei o dependente "${unknownDependent}". Escolha abaixo:`)
+        void safeSend(bot, msg.chat.id, lines.join('\n'), { reply_markup: { inline_keyboard: keyboard } })
+        return
+      }
+
+      void safeSend(bot, msg.chat.id, lines.join('\n'))
     } catch (err) {
       console.error('Telegram bot error:', err)
-      void safeSend(bot, msg.chat.id, '❌ Erro ao salvar transação. Tente novamente.')
+      const message = (err as { message?: string })?.message
+      void safeSend(bot, msg.chat.id, `❌ Erro ao salvar o lançamento.${message ? ` ${message}` : ''}`)
     }
   })
 }

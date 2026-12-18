@@ -1,0 +1,9 @@
+/** Minúsculas, sem acentos, espaços colapsados (para comparar textos digitados). */
+export function normalizeText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}

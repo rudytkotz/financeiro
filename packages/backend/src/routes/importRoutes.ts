@@ -12,6 +12,7 @@ import {
   suggestCategories,
   type ImportTransaction,
 } from '../services/importService.js'
+import { loadRuleMatcher } from '../services/ruleService.js'
 import { getUserId } from '../lib/auth.js'
 import { offsetMonth, purchaseIdForInstallment } from '../lib/purchase.js'
 
@@ -178,6 +179,15 @@ const importRoutes: FastifyPluginAsync = async (app) => {
           const sug = suggestions[t.description.trim().toLowerCase()]
           if (sug) t.categoryId = sug
         }
+      }
+
+      // Regras automáticas também preenchem dependente e conta vazios
+      const ruleFor = await loadRuleMatcher(getUserId(request))
+      for (const t of valid) {
+        const rule = ruleFor(t.description)
+        if (!rule) continue
+        if (!t.dependentId && rule.dependentId) t.dependentId = rule.dependentId
+        if (!t.accountId && rule.accountId) t.accountId = rule.accountId
       }
 
       // 3. Usar referenceMonth do payload (escolhido pelo usuário) ou calcular

@@ -12,3 +12,11 @@ import { transactions } from '../db/schema.js'
  * Saldo = saldo inicial - SUM(signedOutflowSql)
  */
 export const signedOutflowSql = sql<number>`CASE WHEN ${transactions.kind} = 'receita' THEN -${transactions.amount} ELSE ${transactions.amount} END`
+
+/** Como signedOutflowSql, mas só o que já foi pago (saldo atual). */
+export const paidOutflowSql = sql<number>`CASE WHEN ${transactions.paid} THEN (${signedOutflowSql}) ELSE 0 END`
+
+/** Saída líquida do que ainda está a pagar/receber até `untilISO` (inclusive). */
+export function pendingOutflowSql(untilISO: string) {
+  return sql<number>`CASE WHEN NOT ${transactions.paid} AND ${transactions.date} <= ${untilISO} THEN (${signedOutflowSql}) ELSE 0 END`
+}

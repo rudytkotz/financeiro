@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { listAccounts, createAccount, updateAccount, deleteAccount, getAccountsSummary, getAccountsOverviewSummary } from '../services/accountService.js'
-import { getInvoice } from '../services/invoiceService.js'
+import { getInvoice, listInvoices, payInvoice } from '../services/invoiceService.js'
 import { getUserId } from '../lib/auth.js'
 import { parse } from '../lib/validation.js'
-import { createAccountSchema, updateAccountSchema, idParamSchema, invoiceQuerySchema } from '../lib/schemas.js'
+import { createAccountSchema, updateAccountSchema, idParamSchema, invoiceQuerySchema, invoicesQuerySchema, payInvoiceSchema } from '../lib/schemas.js'
 
 const accountRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/accounts', async (request, reply) => {
@@ -42,6 +42,20 @@ const accountRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/accounts/invoice', async (request, reply) => {
     const { accountId, month } = parse(invoiceQuerySchema, request.query)
     return reply.send(await getInvoice(accountId, month, getUserId(request)))
+  })
+
+  // Linha do tempo das faturas (anterior, aberta e próximas) + limite disponível
+  app.get('/api/accounts/:id/invoices', async (request, reply) => {
+    const { id } = parse(idParamSchema, request.params)
+    const { months } = parse(invoicesQuerySchema, request.query)
+    return reply.send(await listInvoices(id, getUserId(request), months ?? 6))
+  })
+
+  // Paga (total ou parcialmente) uma fatura: transferência da conta para o cartão
+  app.post('/api/accounts/:id/invoice/pay', async (request, reply) => {
+    const { id } = parse(idParamSchema, request.params)
+    const body = parse(payInvoiceSchema, request.body)
+    return reply.send(await payInvoice(id, body, getUserId(request)))
   })
 }
 
