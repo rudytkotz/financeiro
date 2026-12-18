@@ -1,6 +1,7 @@
 import { eq, and, or, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
-import { transactions, categories, dependents, income } from '../db/schema.js'
+import { transactions, categories, dependents } from '../db/schema.js'
+import { getIncome } from './incomeService.js'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -29,9 +30,9 @@ export interface DashboardSummary {
   month: string
   totalExpenses: number
   totalUserExpenses: number
-  incomeAmount: number | null       // renda fixa cadastrada no mês (tabela income)
+  incomeAmount: number | null       // renda principal (recorrente) em vigor no mês
   transactionIncome: number         // receitas lançadas como transações no mês
-  totalIncome: number               // incomeAmount + transactionIncome
+  totalIncome: number               // receitas lançadas no mês (inclui a renda principal)
   balance: number | null
   expensesByCategory: ExpenseByCategory[]
   expensesByDependent: ExpenseByDependent[]
@@ -127,15 +128,11 @@ export async function getDashboard(month: string, userId?: string, filters: Dash
 
   const transactionIncome = Number(incomeTxResult.total)
 
-  // 3. Renda fixa do mês (tabela income; default 0 se não cadastrada)
-  const [incomeRecord] = await db
-    .select()
-    .from(income)
-    .where(userId ? and(eq(income.month, month), eq(income.userId, userId)) : eq(income.month, month))
-    .limit(1)
-
-  const incomeAmount = incomeRecord ? incomeRecord.amount : 0
-  const totalIncome = incomeAmount + transactionIncome
+  // 3. Renda principal (recorrente de receita) — só informativa: ela já
+  //    vira lançamento de receita todo mês e entra em transactionIncome.
+  const mainIncome = userId ? await getIncome(month, userId) : null
+  const incomeAmount = mainIncome?.amount ?? 0
+  const totalIncome = transactionIncome
   const balance = totalIncome - totalExpenses
 
   // 4. Gastos por categoria (com filtros opcionais de dependente e forma de pagamento)

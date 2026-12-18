@@ -1,7 +1,7 @@
 import { and, eq, gte, lte, ne, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO } from '../lib/dates.js'
-import { transactions, categories, income, recurringTransactions, portfolioSnapshots } from '../db/schema.js'
+import { transactions, categories, recurringTransactions, portfolioSnapshots } from '../db/schema.js'
 import type {
   MonthComparison, MonthComparisonCategory,
   CashFlowForecast, CashFlowItem,
@@ -308,12 +308,6 @@ export async function getYearlyReport(year: number, userId: string): Promise<Yea
     ))
     .groupBy(transactions.referenceMonth, transactions.kind, transactions.categoryId, categories.name)
 
-  // Renda fixa cadastrada no ano
-  const incomeRows = await db
-    .select({ month: income.month, amount: income.amount })
-    .from(income)
-    .where(and(eq(income.userId, userId), gte(income.month, start), lte(income.month, end)))
-
   const byMonthMap = new Map<string, { income: number; expenses: number }>()
   const catMap = new Map<string, { name: string; amount: number }>()
 
@@ -334,12 +328,6 @@ export async function getYearlyReport(year: number, userId: string): Promise<Yea
     }
     byMonthMap.set(r.month, bucket)
   }
-  for (const r of incomeRows) {
-    const bucket = byMonthMap.get(r.month) ?? { income: 0, expenses: 0 }
-    bucket.income += r.amount
-    byMonthMap.set(r.month, bucket)
-  }
-
   const byMonth = [...byMonthMap.entries()].sort().map(([month, v]) => ({
     month, income: v.income, expenses: v.expenses, balance: v.income - v.expenses,
   }))

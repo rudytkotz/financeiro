@@ -204,6 +204,7 @@ export const createDependentSchema = z.object({
 export const setIncomeSchema = z.object({
   amount: z.number().int().min(1).max(99_999_999_999),
   accountId: uuid.nullable().optional(),
+  dayOfMonth: z.number().int().min(1).max(31).optional(),
 })
 
 // ---------------------------------------------------------------------------

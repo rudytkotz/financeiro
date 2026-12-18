@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { eq, sql, and } from 'drizzle-orm'
+import { eq, sql, and, isNull } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
 import {
@@ -87,11 +87,12 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
       .where(eq(transactions.referenceMonth, month))
       .groupBy(transactions.userId)
 
-    // 3. Renda do mês por userId
+    // 3. Receitas do mês por userId (a renda principal vira receita lançada)
     const incomeByUser = await db
-      .select({ userId: income.userId, amount: income.amount })
-      .from(income)
-      .where(eq(income.month, month))
+      .select({ userId: transactions.userId, amount: sql<string>`COALESCE(SUM(${transactions.amount}), 0)` })
+      .from(transactions)
+      .where(and(eq(transactions.referenceMonth, month), eq(transactions.kind, 'receita'), isNull(transactions.deletedAt)))
+      .groupBy(transactions.userId)
 
     // 4. Top 3 categorias por userId no mês
     const topCategories = await db
@@ -132,7 +133,7 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
 
     // Montar índices para lookup O(1)
     const txMap = new Map(txTotals.map((r) => [r.userId ?? '__legacy__', r]))
-    const incomeMap = new Map(incomeByUser.map((r) => [r.userId ?? '__legacy__', r.amount]))
+    const incomeMap = new Map(incomeByUser.map((r) => [r.userId ?? '__legacy__', Number(r.amount)]))
     const depCountMap = new Map(depCounts.map((r) => [r.userId ?? '__legacy__', Number(r.total)]))
     const lastTxMap = new Map(lastTx.map((r) => [r.userId ?? '__legacy__', r.lastDate]))
 

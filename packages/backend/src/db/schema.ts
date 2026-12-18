@@ -346,6 +346,8 @@ export const recurringTransactions = pgTable(
     startMonth: varchar('start_month', { length: 7 }).notNull(), // YYYY-MM
     endMonth: varchar('end_month', { length: 7 }),               // YYYY-MM (nullable = sem fim)
     active: boolean('active').notNull().default(true),
+    // Renda principal do usuário (substitui a antiga "renda fixa mensal")
+    isMainIncome: boolean('is_main_income').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     userId: uuid('user_id').notNull().references(() => users.id),
   },

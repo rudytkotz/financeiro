@@ -211,6 +211,13 @@
       "when": 1726900000000,
       "tag": "0029_category_kind_parent",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1727000000000,
+      "tag": "0030_unify_income",
+      "breakpoints": true
     }
   ]
 }

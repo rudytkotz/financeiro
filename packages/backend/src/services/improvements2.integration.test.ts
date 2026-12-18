@@ -75,4 +75,21 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     expect(s2.cap).toBe(300000)
     expect(s2.capInheritedFrom).toBe(m1)
   })
+
+  it('9: renda mensal vira recorrente de receita e entra no painel uma vez só', async () => {
+    const inc = await import('./incomeService.js')
+    const { getDashboard } = await import('./dashboardService.js')
+    const [u] = await db.insert(users).values({ username: `i_${randomUUID().slice(0, 8)}`, passwordHash: 'x' }).returning()
+    const [acc] = await db.insert(accounts).values({ name: 'Conta', type: 'corrente', userId: u.id }).returning()
+    const first = await inc.setIncome(month, 400000, u.id, acc.id)
+    expect(first.amount).toBe(400000)
+    const again = await inc.setIncome(month, 450000, u.id)
+    expect(again.id).toBe(first.id)
+    expect((await inc.getIncome(month, u.id))?.amount).toBe(450000)
+    expect(await inc.getIncome(shiftMonthISO(month, -1), u.id)).toBeNull()
+    const dash = await getDashboard(month, u.id)
+    expect(dash.incomeAmount).toBe(450000)
+    // A ocorrência do mês foi gerada como receita e é a única renda contada
+    expect(dash.totalIncome).toBe(450000)
+  })
 })

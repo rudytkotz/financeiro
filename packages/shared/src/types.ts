@@ -140,11 +140,13 @@ export interface Dependent {
   isMain: boolean        // dependente principal do usuário
 }
 
+// Renda mensal principal (é uma recorrente de receita)
 export interface Income {
-  id: string
+  id: string             // id da recorrente
   month: string          // YYYY-MM
   amount: number         // positivo, centavos (integer)
   accountId: string | null // conta onde a renda entra (nullable)
+  dayOfMonth: number
 }
 
 // Contas / carteiras
@@ -567,6 +569,7 @@ export interface CreateDependentPayload {
 export interface SetIncomePayload {
   amount: number         // centavos
   accountId?: string | null
+  dayOfMonth?: number
 }
 
 // Orçamento por categoria
