@@ -214,6 +214,12 @@ export const setBudgetSchema = z.object({
   categoryId: uuid,
   month: month,
   amount: z.number().int().min(0).max(99_999_999_999),
+  rollover: z.boolean().optional(),
+})
+
+export const setBudgetCapSchema = z.object({
+  month: month,
+  amount: z.number().int().min(0).max(99_999_999_999),
 })
 
 // ---------------------------------------------------------------------------

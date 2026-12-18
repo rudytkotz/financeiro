@@ -197,6 +197,20 @@
       "when": 1726700000000,
       "tag": "0027_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1726800000000,
+      "tag": "0028_budget_rollover_caps",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "5",
+      "when": 1726900000000,
+      "tag": "0029_category_kind_parent",
+      "breakpoints": true
     }
   ]
 }

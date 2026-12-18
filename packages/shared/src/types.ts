@@ -576,22 +576,30 @@ export interface BudgetRow {
   categoryName: string
   categoryColor: string | null
   amount: number         // teto planejado (centavos)
+  rollover: boolean      // sobra passa para o mês seguinte
+  carryOver: number      // sobra acumulada dos meses anteriores
+  available: number      // amount + carryOver
+  inheritedFrom: string | null // mês de onde o teto veio (null se definido neste mês)
+  suggested: number      // média dos 3 meses anteriores (centavos)
   spent: number          // gasto realizado (centavos)
-  remaining: number      // amount - spent
-  percentage: number     // spent / amount * 100
+  remaining: number      // available - spent
+  percentage: number     // spent / available * 100
 }
 
 export interface BudgetSummary {
   month: string
   totalBudget: number
   totalSpent: number
+  cap: number | null
+  capInheritedFrom: string | null
   rows: BudgetRow[]
 }
 
 export interface SetBudgetPayload {
   categoryId: string
   month: string
-  amount: number         // centavos (0 remove o orçamento)
+  amount: number         // centavos (0 encerra o orçamento a partir do mês)
+  rollover?: boolean
 }
 
 export interface SaveImportPayload {

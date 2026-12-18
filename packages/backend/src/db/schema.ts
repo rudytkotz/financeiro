@@ -36,6 +36,10 @@ export const categories = pgTable(
     name: varchar('name', { length: 50 }).notNull(),
     isDefault: boolean('is_default').notNull().default(false),
     color: varchar('color', { length: 7 }), // hex color, e.g. '#ef4444', nullable
+    // 'despesa' | 'receita'
+    kind: varchar('kind', { length: 10 }).notNull().default('despesa'),
+    // Categoria mãe (um nível de subcategoria). Nullable.
+    parentId: uuid('parent_id'),
     userId: uuid('user_id').references(() => users.id),
   },
   (table) => ({
@@ -361,12 +365,30 @@ export const budgets = pgTable(
     month: varchar('month', { length: 7 }).notNull(), // YYYY-MM
     // Teto planejado em centavos
     amount: bigint('amount', { mode: 'number' }).notNull(),
+    // Sobra do mês passa para o seguinte (estilo YNAB)
+    rollover: boolean('rollover').notNull().default(false),
     userId: uuid('user_id').notNull().references(() => users.id),
   },
   (table) => ({
     // Um orçamento por categoria/mês/usuário
     uniqueIdx: uniqueIndex('budgets_category_month_user_idx').on(table.categoryId, table.month, table.userId),
     userMonthIdx: index('budgets_user_month_idx').on(table.userId, table.month),
+  })
+)
+
+// ---------------------------------------------------------------------------
+// budget_caps — teto geral de gastos do mês (vale até ser alterado)
+// ---------------------------------------------------------------------------
+export const budgetCaps = pgTable(
+  'budget_caps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    month: varchar('month', { length: 7 }).notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => ({
+    userMonthIdx: uniqueIndex('budget_caps_user_month_idx').on(table.userId, table.month),
   })
 )
 

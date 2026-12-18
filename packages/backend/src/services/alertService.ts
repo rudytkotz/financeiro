@@ -1,7 +1,8 @@
-import { eq, and, sql, isNull, lte, asc } from 'drizzle-orm'
+import { eq, and, isNull, lte, asc } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { currentMonthISO, todayISO } from '../lib/dates.js'
-import { accounts, budgets, categories, transactions } from '../db/schema.js'
+import { accounts, transactions } from '../db/schema.js'
+import { getBudgets } from './budgetService.js'
 import { listGoals } from './goalService.js'
 import { listUnpaidInvoices, openInvoiceMonth, getInvoice } from './invoiceService.js'
 import { escapeMarkdown } from '../lib/markdown.js'
@@ -33,45 +34,30 @@ export async function getAlerts(userId: string): Promise<Alert[]> {
   const month = currentMonth()
   const alerts: Alert[] = []
 
-  // --- Orçamentos ---
-  const budgetRows = await db
-    .select({ categoryId: budgets.categoryId, amount: budgets.amount, name: categories.name })
-    .from(budgets)
-    .innerJoin(categories, eq(budgets.categoryId, categories.id))
-    .where(and(eq(budgets.userId, userId), eq(budgets.month, month)))
-
-  if (budgetRows.length > 0) {
-    const spentRows = await db
-      .select({
-        categoryId: transactions.categoryId,
-        total: sql<string>`COALESCE(SUM(${transactions.amount}), 0)`,
+  // --- Orçamentos (teto em vigor + sobra acumulada) e teto geral do mês ---
+  const budgetSummary = await getBudgets(month, userId)
+  for (const b of budgetSummary.rows) {
+    if (b.available <= 0) continue
+    if (b.spent > b.available) {
+      alerts.push({
+        kind: 'budget',
+        severity: 'danger',
+        message: `Orçamento de "${b.categoryName}" estourado: ${formatCurrency(b.spent)} de ${formatCurrency(b.available)}.`,
       })
-      .from(transactions)
-      .where(sql`${transactions.referenceMonth} = ${month}
-        AND ${transactions.userId} = ${userId}
-        AND ${transactions.kind} = 'despesa'
-        AND ${transactions.deletedAt} IS NULL`)
-      .groupBy(transactions.categoryId)
-
-    const spentByCat = new Map(spentRows.map((s) => [s.categoryId, Number(s.total)]))
-
-    for (const b of budgetRows) {
-      const spent = spentByCat.get(b.categoryId) ?? 0
-      if (b.amount <= 0) continue
-      const pct = (spent / b.amount) * 100
-      if (spent > b.amount) {
-        alerts.push({
-          kind: 'budget',
-          severity: 'danger',
-          message: `Orçamento de "${b.name}" estourado: ${formatCurrency(spent)} de ${formatCurrency(b.amount)}.`,
-        })
-      } else if (pct >= 90) {
-        alerts.push({
-          kind: 'budget',
-          severity: 'warning',
-          message: `Orçamento de "${b.name}" quase no limite: ${pct.toFixed(0)}% usado.`,
-        })
-      }
+    } else if (b.percentage >= 90) {
+      alerts.push({
+        kind: 'budget',
+        severity: 'warning',
+        message: `Orçamento de "${b.categoryName}" quase no limite: ${b.percentage.toFixed(0)}% usado.`,
+      })
+    }
+  }
+  if (budgetSummary.cap) {
+    const pct = (budgetSummary.totalSpent / budgetSummary.cap) * 100
+    if (pct > 100) {
+      alerts.push({ kind: 'budget', severity: 'danger', message: `Teto geral do mês estourado: ${formatCurrency(budgetSummary.totalSpent)} de ${formatCurrency(budgetSummary.cap)}.` })
+    } else if (pct >= 90) {
+      alerts.push({ kind: 'budget', severity: 'warning', message: `Teto geral do mês quase no limite: ${pct.toFixed(0)}% usado.` })
     }
   }
 

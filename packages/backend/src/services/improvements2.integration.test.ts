@@ -49,4 +49,30 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     expect(await notif.buildMonthlyClose(userId, shiftMonthISO(month, -24))).toBeNull()
     void addDaysISO
   })
+
+  it('8: orçamento herdado, sobra acumulada, sugestão e teto geral', async () => {
+    const budget = await import('./budgetService.js')
+    const m0 = shiftMonthISO(month, -2)
+    const m1 = shiftMonthISO(month, -1)
+    const [cat] = await db.insert(categories).values({ name: `Lazer ${randomUUID().slice(0, 4)}`, userId }).returning()
+    await tx.createTransaction({ date: `${m0}-10`, description: 'Cinema', amount: 6000, categoryId: cat.id, accountId: checking, paymentMethod: 'debito' }, userId)
+    await tx.createTransaction({ date: `${m1}-10`, description: 'Show', amount: 9000, categoryId: cat.id, accountId: checking, paymentMethod: 'debito' }, userId)
+    await budget.setBudget(cat.id, m0, 10000, userId, true)
+    const sum = await budget.getBudgets(month, userId)
+    const row = sum.rows.find((r) => r.categoryId === cat.id)!
+    expect(row.amount).toBe(10000)
+    expect(row.inheritedFrom).toBe(m0)
+    // m0 sobra 4000; m1: 10000 + 4000 − 9000 = 5000
+    expect(row.carryOver).toBe(5000)
+    expect(row.available).toBe(15000)
+    expect(row.suggested).toBe(5000) // (6000 + 9000 + 0) / 3 = 5000
+    // Mesmo valor do mês anterior não cria linha nova
+    await budget.setBudget(cat.id, month, 10000, userId, true)
+    expect((await budget.getBudgets(month, userId)).rows.find((r) => r.categoryId === cat.id)!.id).toBeNull()
+    // Teto geral vale para os meses seguintes
+    await budget.setBudgetCap(m1, 300000, userId)
+    const s2 = await budget.getBudgets(month, userId)
+    expect(s2.cap).toBe(300000)
+    expect(s2.capInheritedFrom).toBe(m1)
+  })
 })
