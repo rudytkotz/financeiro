@@ -276,4 +276,68 @@ describe.skipIf(!RUN)('melhorias 2 e 8 a 21 (Postgres)', async () => {
     await expect(alerts.createPriceAlert(userId, { investmentId: rf.id, direction: 'acima', targetPrice: 1 })).rejects.toMatchObject({ code: 'INVALID_TYPE' })
     void invT
   })
+
+  it('22: Pluggy — vincula banco, importa sem duplicar e ignora pagamento de fatura', async () => {
+    const pl = await import('./pluggyService.js')
+    const { transactions: txT } = await import('../db/schema.js')
+    const { and: andOp } = await import('drizzle-orm')
+    const [u] = await db.insert(users).values({ username: `p_${randomUUID().slice(0, 8)}`, passwordHash: 'x' }).returning()
+    const [bank] = await db.insert(accounts).values({ name: 'Banco', type: 'corrente', initialBalance: 0, userId: u.id }).returning()
+    const [card] = await db.insert(accounts).values({ name: 'Cartão', type: 'cartao', initialBalance: 0, closingDay: 3, dueDay: 10, userId: u.id }).returning()
+    process.env.PLUGGY_CLIENT_ID = 'cid'
+    process.env.PLUGGY_CLIENT_SECRET = 'sec'
+    process.env.PLUGGY_USERNAME = 'outra-pessoa'
+    expect((await pl.getPluggyStatus(u.id)).enabled).toBe(false)
+    process.env.PLUGGY_USERNAME = u.username.toUpperCase()
+
+    const itemId = '9a1b2c3d-1111-2222-3333-444455556666'
+    const calls: string[] = []
+    pl.__setPluggyFetch(async (url) => {
+      calls.push(url)
+      const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+      if (url.endsWith('/auth')) return ok({ apiKey: 'k' })
+      if (url.includes('/accounts?')) return ok({ results: [
+        { id: 'acc-bank', name: 'Conta', type: 'BANK', subtype: 'CHECKING_ACCOUNT' },
+        { id: 'acc-card', name: 'Black', type: 'CREDIT', subtype: 'CREDIT_CARD' },
+      ] })
+      if (url.includes('accountId=acc-bank')) return ok({ results: [
+        { id: 't1', date: '2026-12-10T03:00:00.000Z', description: 'PIX ENVIADO Mercado', type: 'DEBIT', amount: -52.3 },
+        { id: 't2', date: '2026-12-05T03:00:00.000Z', description: 'Salario', type: 'CREDIT', amount: 5000 },
+        { id: 't3', date: '2026-12-11T03:00:00.000Z', description: 'Pagamento de fatura', type: 'DEBIT', amount: -800 },
+      ], next: null })
+      if (url.includes('accountId=acc-card')) return ok({ results: [
+        { id: 'c1', date: '2026-12-08T03:00:00.000Z', description: 'Uber trip', type: 'DEBIT', amount: 23.9 },
+        { id: 'c2', date: '2026-12-09T03:00:00.000Z', description: 'Estorno loja', type: 'CREDIT', amount: -10 },
+        { id: 'c3', date: '2026-12-11T03:00:00.000Z', description: 'Pagamento recebido', type: 'CREDIT', amount: -800 },
+        { id: 'c4', date: '2026-12-12T03:00:00.000Z', description: 'Pendente', type: 'DEBIT', amount: 5, status: 'PENDING' },
+      ], next: null })
+      return { ok: false, status: 404, json: async () => ({}) }
+    })
+
+    const linked = await pl.linkPluggyItem(u.id, itemId)
+    expect(linked).toHaveLength(2)
+    const bankRow = linked.find((a) => a.type === 'BANK')!
+    const cardRow = linked.find((a) => a.type === 'CREDIT')!
+    await expect(pl.mapPluggyAccount(u.id, bankRow.id, card.id)).rejects.toMatchObject({ code: 'TYPE_MISMATCH' })
+    await pl.mapPluggyAccount(u.id, bankRow.id, bank.id)
+    await pl.mapPluggyAccount(u.id, cardRow.id, card.id)
+
+    const r1 = await pl.syncPluggyForUser(u.id)
+    expect(r1.errors).toEqual([])
+    expect(r1.created).toBe(4)
+    const r2 = await pl.syncPluggyForUser(u.id)
+    expect(r2.created).toBe(0)
+    const rows = await db.select().from(txT).where(andOp(eq(txT.userId, u.id)))
+    const byExt = new Map(rows.map((r) => [r.externalId, r]))
+    expect(byExt.get('pluggy:t1')).toMatchObject({ amount: 5230, kind: 'despesa', paymentMethod: 'pix', date: '2026-12-10', source: 'pluggy', needsReview: true, accountId: bank.id })
+    expect(byExt.get('pluggy:t2')).toMatchObject({ amount: 500000, kind: 'receita' })
+    expect(byExt.get('pluggy:c1')).toMatchObject({ amount: 2390, accountId: card.id, paymentMethod: 'credito' })
+    expect(byExt.get('pluggy:c2')).toMatchObject({ amount: -1000 })
+    expect(byExt.has('pluggy:t3')).toBe(false)
+    expect(byExt.has('pluggy:c3')).toBe(false)
+    expect(byExt.has('pluggy:c4')).toBe(false)
+    expect(calls.filter((c) => c.endsWith('/auth'))).toHaveLength(1)
+    pl.__setPluggyFetch(null)
+    delete process.env.PLUGGY_CLIENT_ID; delete process.env.PLUGGY_CLIENT_SECRET; delete process.env.PLUGGY_USERNAME
+  })
 })

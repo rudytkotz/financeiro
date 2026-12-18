@@ -7,7 +7,7 @@ export interface Transaction {
   amount: number         // centavos (integer, negativo = reembolso)
   categoryId: string | null
   dependentId: string | null
-  source: 'csv' | 'manual' | 'telegram'
+  source: 'csv' | 'manual' | 'telegram' | 'pluggy'
   importId: string | null
   portador: string | null
   paymentMethod: string  // 'credito' | 'pix' | 'debito' | 'dinheiro' | 'outros'

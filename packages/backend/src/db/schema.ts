@@ -124,7 +124,7 @@ export const transactions = pgTable(
     amount: bigint('amount', { mode: 'number' }).notNull(),
     categoryId: uuid('category_id').references(() => categories.id), // nullable — preenchido pelo usuário
     dependentId: uuid('dependent_id').references(() => dependents.id), // nullable
-    source: varchar('source', { length: 10 }).notNull(), // 'csv' | 'manual' | 'telegram'
+    source: varchar('source', { length: 10 }).notNull(), // 'csv' | 'manual' | 'telegram' | 'pluggy'
     // 'despesa' (saída) | 'receita' (entrada). Default despesa para compatibilidade.
     kind: varchar('kind', { length: 10 }).notNull().default('despesa'),
     importId: uuid('import_id').references(() => imports.id), // nullable
@@ -158,6 +158,8 @@ export const transactions = pgTable(
     needsReview: boolean('needs_review').notNull().default(false),
     // Pagamento de fatura (transferência para o cartão): mês da fatura paga
     invoiceMonth: varchar('invoice_month', { length: 7 }),
+    // Identificador externo (ex.: 'pluggy:<id>') para não importar duas vezes
+    externalId: varchar('external_id', { length: 100 }),
     userId: uuid('user_id').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -657,3 +659,31 @@ export const priceAlerts = pgTable(
   })
 )
 export type PriceAlert = typeof priceAlerts.$inferSelect
+
+// ---------------------------------------------------------------------------
+// pluggy_accounts — contas do banco lidas pela Pluggy (acesso pessoal) e a
+// conta do app onde os lançamentos entram
+// ---------------------------------------------------------------------------
+export const pluggyAccounts = pgTable(
+  'pluggy_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    itemId: varchar('item_id', { length: 64 }).notNull(),
+    pluggyAccountId: varchar('pluggy_account_id', { length: 64 }).notNull(),
+    name: varchar('name', { length: 120 }).notNull(),
+    // 'BANK' | 'CREDIT'
+    type: varchar('type', { length: 20 }).notNull(),
+    subtype: varchar('subtype', { length: 40 }),
+    number: varchar('number', { length: 40 }),
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => ({
+    userIdx: index('pluggy_accounts_user_id_idx').on(table.userId),
+    pluggyIdx: uniqueIndex('pluggy_accounts_user_pluggy_idx').on(table.userId, table.pluggyAccountId),
+  })
+)
+export type PluggyAccount = typeof pluggyAccounts.$inferSelect

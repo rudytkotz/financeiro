@@ -23,7 +23,7 @@ export interface ShareInfo {
 }
 
 // Rotas que nunca valem "em nome" de outra pessoa
-const OWN_ONLY = [/^\/api\/shares/, /^\/api\/admin/, /^\/api\/security/, /^\/api\/backup\/restore/, /^\/api\/alerts\/dispatch/]
+const OWN_ONLY = [/^\/api\/shares/, /^\/api\/admin/, /^\/api\/security/, /^\/api\/backup\/restore/, /^\/api\/alerts\/dispatch/, /^\/api\/pluggy/]
 
 /**
  * Hook de autenticação: com o cabeçalho X-Act-As, troca o usuário da
