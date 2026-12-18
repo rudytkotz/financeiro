@@ -14,3 +14,12 @@ export function parseQuantity(value: string): number {
   if (!/^\d+(\.\d+)?$/.test(normalized)) return NaN
   return Number(normalized)
 }
+
+/**
+ * Efeito do lançamento como "saída": positivo = gasto, negativo = entrada.
+ * Receitas são gravadas com valor positivo, então têm o sinal invertido aqui;
+ * reembolsos já são negativos.
+ */
+export function outflowAmount(t: { amount: number; kind?: string | null }): number {
+  return t.kind === 'receita' ? -t.amount : t.amount
+}

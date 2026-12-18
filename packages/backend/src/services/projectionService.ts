@@ -1,5 +1,6 @@
 import { eq, and, sql, gte, isNull } from 'drizzle-orm'
 import { db } from '../db/index.js'
+import { currentMonthISO } from '../lib/dates.js'
 import { transactions, income, recurringTransactions, goals } from '../db/schema.js'
 
 export interface MonthProjection {
@@ -35,10 +36,7 @@ function addMonths(ym: string, delta: number): string {
   return `${year}-${String(month + 1).padStart(2, '0')}`
 }
 
-function currentMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
+const currentMonth = currentMonthISO
 
 function isValidDay(day: number): boolean {
   return day >= 1 && day <= 31

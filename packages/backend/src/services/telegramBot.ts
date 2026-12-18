@@ -1,14 +1,60 @@
 import * as TelegramBotModule from 'node-telegram-bot-api'
 // Handle both default and named exports (CJS/ESM interop)
 const TelegramBot = (TelegramBotModule as any).default ?? TelegramBotModule
-import { eq, sql } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import bcrypt from 'bcryptjs'
 import { db } from '../db/index.js'
+import { todayISO, currentMonthISO } from '../lib/dates.js'
 import { users, telegramLinks, transactions, dependents } from '../db/schema.js'
 import { getAlerts, formatAlertsMessage } from './alertService.js'
+import { escapeMarkdown } from '../lib/markdown.js'
 
 // Referência ao bot em nível de módulo para permitir envio proativo de alertas
 let botInstance: any = null
+
+
+/**
+ * Envia mensagem sem nunca deixar a promise rejeitada sem tratamento: um erro
+ * do Telegram (ex: Markdown inválido) derrubaria o processo do servidor.
+ * Se o Markdown for recusado, reenvia como texto puro.
+ */
+async function safeSend(bot: any, chatId: number | string, text: string, options?: Record<string, unknown>): Promise<void> {
+  try {
+    await bot.sendMessage(chatId, text, options)
+  } catch (err) {
+    if (options?.parse_mode) {
+      try {
+        await bot.sendMessage(chatId, text)
+        return
+      } catch { /* cai no log abaixo */ }
+    }
+    console.error('Telegram sendMessage falhou:', err)
+  }
+}
+
+// Limite de tentativas de /vincular por chat (anti força bruta)
+const LINK_MAX_FAILURES = 5
+const LINK_WINDOW_MS = 15 * 60 * 1000
+const linkFailures = new Map<string, { count: number; since: number }>()
+
+function isLinkBlocked(chatId: string): boolean {
+  const entry = linkFailures.get(chatId)
+  if (!entry) return false
+  if (Date.now() - entry.since > LINK_WINDOW_MS) {
+    linkFailures.delete(chatId)
+    return false
+  }
+  return entry.count >= LINK_MAX_FAILURES
+}
+
+function registerLinkFailure(chatId: string): void {
+  const entry = linkFailures.get(chatId)
+  if (!entry || Date.now() - entry.since > LINK_WINDOW_MS) {
+    linkFailures.set(chatId, { count: 1, since: Date.now() })
+  } else {
+    entry.count++
+  }
+}
 
 const PAYMENT_PREFIXES: Record<string, string> = {
   pix: 'pix',
@@ -20,15 +66,9 @@ const PAYMENT_PREFIXES: Record<string, string> = {
   credito: 'credito',
 }
 
-function getCurrentMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-}
-
-function getCurrentDate(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
+// Data/mês no fuso de Brasília (o servidor roda em UTC)
+const getCurrentMonth = currentMonthISO
+const getCurrentDate = todayISO
 
 /**
  * Parse a transaction message.
@@ -98,7 +138,7 @@ export function startTelegramBot() {
 
   // /start command
   bot.onText(/\/start/, (msg: any) => {
-    bot.sendMessage(msg.chat.id,
+    void safeSend(bot, msg.chat.id,
       `🏦 *Financeiro Bot*\n\n` +
       `Comandos:\n` +
       `• /vincular usuario senha — vincular conta\n` +
@@ -125,6 +165,14 @@ export function startTelegramBot() {
     const username = match[1]
     const password = match[2]
 
+    // A mensagem contém a senha: tenta apagá-la do chat
+    try { await bot.deleteMessage(msg.chat.id, msg.message_id) } catch { /* sem permissão: ignora */ }
+
+    if (isLinkBlocked(chatId)) {
+      void safeSend(bot, msg.chat.id, '⏳ Muitas tentativas. Aguarde alguns minutos e tente novamente.')
+      return
+    }
+
     // Authenticate
     const [user] = await db
       .select()
@@ -132,16 +180,13 @@ export function startTelegramBot() {
       .where(sql`lower(${users.username}) = lower(${username})`)
       .limit(1)
 
-    if (!user) {
-      bot.sendMessage(msg.chat.id, '❌ Usuário não encontrado.')
+    const valid = user ? await bcrypt.compare(password, user.passwordHash) : false
+    if (!user || !valid) {
+      registerLinkFailure(chatId)
+      void safeSend(bot, msg.chat.id, '❌ Usuário ou senha inválidos.')
       return
     }
-
-    const valid = await bcrypt.compare(password, user.passwordHash)
-    if (!valid) {
-      bot.sendMessage(msg.chat.id, '❌ Senha incorreta.')
-      return
-    }
+    linkFailures.delete(chatId)
 
     // Upsert link
     const [existing] = await db
@@ -156,7 +201,7 @@ export function startTelegramBot() {
       await db.insert(telegramLinks).values({ chatId, userId: user.id })
     }
 
-    bot.sendMessage(msg.chat.id, `✅ Vinculado como *${user.username}*! Agora pode lançar transações.`, { parse_mode: 'Markdown' })
+    void safeSend(bot, msg.chat.id, `✅ Vinculado como *${escapeMarkdown(user.username)}*! Agora pode lançar transações.`, { parse_mode: 'Markdown' })
   })
 
   // /novasenha <nova> — redefine a senha (prova de posse = chat já vinculado)
@@ -172,24 +217,24 @@ export function startTelegramBot() {
       .limit(1)
 
     if (!link) {
-      bot.sendMessage(msg.chat.id, '❌ Vincule sua conta primeiro com /vincular usuario senha para poder redefinir a senha.')
+      void safeSend(bot, msg.chat.id, '❌ Vincule sua conta primeiro com /vincular usuario senha para poder redefinir a senha.')
       return
     }
 
     if (newPassword.length < 4 || newPassword.length > 100) {
-      bot.sendMessage(msg.chat.id, '❌ A senha deve ter entre 4 e 100 caracteres.')
+      void safeSend(bot, msg.chat.id, '❌ A senha deve ter entre 4 e 100 caracteres.')
       return
     }
 
     try {
       const passwordHash = await bcrypt.hash(newPassword, 10)
       await db.update(users).set({ passwordHash }).where(eq(users.id, link.userId))
-      bot.sendMessage(msg.chat.id, '✅ Senha redefinida com sucesso! Use a nova senha para entrar no app.')
+      void safeSend(bot, msg.chat.id, '✅ Senha redefinida com sucesso! Use a nova senha para entrar no app.')
       // Apaga a mensagem com a senha, por segurança (se o bot tiver permissão)
       try { await bot.deleteMessage(msg.chat.id, msg.message_id) } catch { /* sem permissão: ignora */ }
     } catch (err) {
       console.error('Telegram /novasenha error:', err)
-      bot.sendMessage(msg.chat.id, '❌ Erro ao redefinir a senha. Tente novamente.')
+      void safeSend(bot, msg.chat.id, '❌ Erro ao redefinir a senha. Tente novamente.')
     }
   })
 
@@ -197,7 +242,7 @@ export function startTelegramBot() {
   bot.onText(/\/desvincular/, async (msg: any) => {
     const chatId = String(msg.chat.id)
     await db.delete(telegramLinks).where(eq(telegramLinks.chatId, chatId))
-    bot.sendMessage(msg.chat.id, '✅ Vínculo removido.')
+    void safeSend(bot, msg.chat.id, '✅ Vínculo removido.')
   })
 
   // /status command
@@ -210,12 +255,12 @@ export function startTelegramBot() {
       .limit(1)
 
     if (!link) {
-      bot.sendMessage(msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+      void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
       return
     }
 
     const [user] = await db.select({ username: users.username }).from(users).where(eq(users.id, link.userId)).limit(1)
-    bot.sendMessage(msg.chat.id, `✅ Vinculado como: *${user?.username ?? 'desconhecido'}*`, { parse_mode: 'Markdown' })
+    void safeSend(bot, msg.chat.id, `✅ Vinculado como: *${escapeMarkdown(user?.username ?? 'desconhecido')}*`, { parse_mode: 'Markdown' })
   })
 
   // /alertas command — alertas financeiros sob demanda
@@ -228,16 +273,16 @@ export function startTelegramBot() {
       .limit(1)
 
     if (!link) {
-      bot.sendMessage(msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
+      void safeSend(bot, msg.chat.id, '❌ Nenhuma conta vinculada. Use /vincular usuario senha')
       return
     }
 
     try {
       const alerts = await getAlerts(link.userId)
-      bot.sendMessage(msg.chat.id, formatAlertsMessage(alerts), { parse_mode: 'Markdown' })
+      void safeSend(bot, msg.chat.id, formatAlertsMessage(alerts), { parse_mode: 'Markdown' })
     } catch (err) {
       console.error('Telegram /alertas error:', err)
-      bot.sendMessage(msg.chat.id, '❌ Erro ao buscar alertas. Tente novamente.')
+      void safeSend(bot, msg.chat.id, '❌ Erro ao buscar alertas. Tente novamente.')
     }
   })
 
@@ -255,14 +300,14 @@ export function startTelegramBot() {
       .limit(1)
 
     if (!link) {
-      bot.sendMessage(msg.chat.id, '❌ Vincule sua conta primeiro: /vincular usuario senha')
+      void safeSend(bot, msg.chat.id, '❌ Vincule sua conta primeiro: /vincular usuario senha')
       return
     }
 
     // Parse message
     const parsed = parseMessage(msg.text)
     if (!parsed) {
-      bot.sendMessage(msg.chat.id, '❓ Formato inválido.\nExemplo: `150,50 ifood` ou `pix 800 aluguel @maria`', { parse_mode: 'Markdown' })
+      void safeSend(bot, msg.chat.id, '❓ Formato inválido.\nExemplo: `150,50 ifood` ou `pix 800 aluguel @maria`', { parse_mode: 'Markdown' })
       return
     }
 
@@ -272,7 +317,7 @@ export function startTelegramBot() {
       const [dep] = await db
         .select({ id: dependents.id })
         .from(dependents)
-        .where(sql`lower(${dependents.name}) = lower(${parsed.dependentName})`)
+        .where(and(eq(dependents.userId, link.userId), sql`lower(${dependents.name}) = lower(${parsed.dependentName})`))
         .limit(1)
 
       if (dep) {
@@ -306,12 +351,12 @@ export function startTelegramBot() {
       const typeLabel = parsed.paymentMethod === 'credito' ? '💳' : parsed.paymentMethod === 'pix' ? '📱' : parsed.paymentMethod === 'debito' ? '👛' : '💵'
       const depLabel = parsed.dependentName ? ` → ${parsed.dependentName}` : ''
 
-      bot.sendMessage(msg.chat.id,
+      void safeSend(bot, msg.chat.id,
         `✅ Lançado!\n${typeLabel} ${formattedAmount} — ${parsed.description}${depLabel}`,
       )
     } catch (err) {
       console.error('Telegram bot error:', err)
-      bot.sendMessage(msg.chat.id, '❌ Erro ao salvar transação. Tente novamente.')
+      void safeSend(bot, msg.chat.id, '❌ Erro ao salvar transação. Tente novamente.')
     }
   })
 }

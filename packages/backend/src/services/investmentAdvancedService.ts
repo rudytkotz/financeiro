@@ -1,5 +1,6 @@
 import { eq, and, asc, desc } from 'drizzle-orm'
 import { db } from '../db/index.js'
+import { currentMonthISO } from '../lib/dates.js'
 import { investments, investmentDividends, portfolioSnapshots, allocationTargets } from '../db/schema.js'
 import type { InvestmentDividend, PortfolioSnapshot, AllocationTarget } from '../db/schema.js'
 import { getRvPositions, getPortfolioSummary, type RvPosition } from './investmentService.js'
@@ -328,7 +329,7 @@ export async function recordSnapshot(userId: string): Promise<void> {
   // Só grava se houver patrimônio
   if (summary.totalCurrent <= 0 && summary.totalInvested <= 0) return
 
-  const month = new Date().toISOString().slice(0, 7)
+  const month = currentMonthISO()
 
   await db
     .insert(portfolioSnapshots)

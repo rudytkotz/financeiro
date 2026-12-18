@@ -27,7 +27,7 @@ import { DependentsSection } from './DependentsPage'
 import BudgetsSection from './BudgetsSection'
 import RecurringSection from './RecurringSection'
 import SearchSection from './SearchSection'
-import { cn } from '@/lib/utils'
+import { cn, outflowAmount } from '@/lib/utils'
 
 // ---------------------------------------------------------------------------
 const PAYMENT_METHODS = [
@@ -190,9 +190,10 @@ function TransactionsSection() {
     })
   }, [rawTransactions, categoryId, dependentId, accountId, paymentMethodFilter, searchText, sortField, sortDir, categoryMap, dependents])
 
-  const total = useMemo(() => transactions.reduce((s, t) => s + t.amount, 0), [transactions])
-  const totalExpenses = useMemo(() => transactions.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0), [transactions])
-  const totalRefunds  = useMemo(() => transactions.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0), [transactions])
+  // Receitas entram como entrada (sinal invertido), junto com reembolsos
+  const total = useMemo(() => transactions.reduce((s, t) => s + outflowAmount(t), 0), [transactions])
+  const totalExpenses = useMemo(() => transactions.filter(t => outflowAmount(t) > 0).reduce((s, t) => s + outflowAmount(t), 0), [transactions])
+  const totalRefunds  = useMemo(() => transactions.filter(t => outflowAmount(t) < 0).reduce((s, t) => s + outflowAmount(t), 0), [transactions])
   const uncategorized = useMemo(() => rawTransactions.filter(t => !t.categoryId).length, [rawTransactions])
 
   // Summary by payment method
@@ -200,7 +201,7 @@ function TransactionsSection() {
     const map = new Map<string, number>()
     for (const t of transactions) {
       const pm = (t as any).paymentMethod || 'credito'
-      map.set(pm, (map.get(pm) ?? 0) + t.amount)
+      map.set(pm, (map.get(pm) ?? 0) + outflowAmount(t))
     }
     return PAYMENT_METHODS.filter((pm) => map.has(pm.value)).map((pm) => ({ ...pm, total: map.get(pm.value)! }))
   }, [transactions])
@@ -213,7 +214,7 @@ function TransactionsSection() {
       const key = t.categoryId ?? '__none__'
       const name = t.categoryId ? (categoryMap.get(t.categoryId) ?? 'Sem categoria') : 'Sem categoria'
       const prev = map.get(key) ?? { name, total: 0, count: 0 }
-      map.set(key, { name, total: prev.total + t.amount, count: prev.count + 1 })
+      map.set(key, { name, total: prev.total + outflowAmount(t), count: prev.count + 1 })
     }
     return [...map.entries()]
       .map(([id, v]) => ({ id, ...v })) // manter id original: '__none__' para sem categoria
@@ -231,7 +232,7 @@ function TransactionsSection() {
       if (!dep && t.dependentId) continue // skip unknown
       const name = dep ? dep.name : 'Pessoal'
       const prev = map.get(key) ?? { name, total: 0, count: 0 }
-      map.set(key, { name, total: prev.total + t.amount, count: prev.count + 1 })
+      map.set(key, { name, total: prev.total + outflowAmount(t), count: prev.count + 1 })
     }
     return [...map.entries()]
       .map(([id, v]) => ({ id, ...v })) // manter id original: '__none__' para pessoal
@@ -363,12 +364,12 @@ function TransactionsSection() {
             <div className="rounded-xl border border-l-4 border-l-red-300 bg-white px-4 py-3 shadow-sm">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Despesas</p>
               <p className="mt-1 text-base font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
-              <p className="text-[10px] text-gray-400">{transactions.filter(t => t.amount > 0).length} lançamentos</p>
+              <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) > 0).length} lançamentos</p>
             </div>
             <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white px-4 py-3 shadow-sm">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Reembolsos</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Entradas</p>
               <p className="mt-1 text-base font-bold text-emerald-600">{formatCurrency(Math.abs(totalRefunds))}</p>
-              <p className="text-[10px] text-gray-400">{transactions.filter(t => t.amount < 0).length} lançamentos</p>
+              <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) < 0).length} lançamentos</p>
             </div>
             <div className={`rounded-xl border border-l-4 bg-white px-4 py-3 shadow-sm ${total >= 0 ? 'border-l-gray-300' : 'border-l-emerald-400'}`}>
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Líquido</p>
@@ -669,9 +670,9 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
           <input type="text" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)}
             onBlur={() => onAmt(t.id, amt, t.amount)}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            className={`w-[90px] text-right rounded-lg border border-transparent bg-transparent px-2 py-1 text-[13px] font-semibold transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 ${t.amount < 0 ? 'text-emerald-600' : 'text-gray-800'}`} />
-          {t.amount < 0 && (
-            <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-500 px-1">Reembolso</span>
+            className={`w-[90px] text-right rounded-lg border border-transparent bg-transparent px-2 py-1 text-[13px] font-semibold transition hover:border-gray-200 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/10 ${outflowAmount(t) < 0 ? 'text-emerald-600' : 'text-gray-800'}`} />
+          {outflowAmount(t) < 0 && (
+            <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-500 px-1">{t.kind === 'receita' ? 'Receita' : 'Reembolso'}</span>
           )}
         </div>
       </td>
@@ -781,9 +782,9 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
             <input type="text" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)}
               onBlur={() => onAmt(t.id, amt, t.amount)}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              className={`w-24 text-right rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-base font-bold transition focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary/20 ${t.amount < 0 ? 'text-emerald-600' : 'text-gray-900'}`} />
-            {t.amount < 0 && (
-              <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-500">Reembolso</span>
+              className={`w-24 text-right rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-base font-bold transition focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary/20 ${outflowAmount(t) < 0 ? 'text-emerald-600' : 'text-gray-900'}`} />
+            {outflowAmount(t) < 0 && (
+              <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-500">{t.kind === 'receita' ? 'Receita' : 'Reembolso'}</span>
             )}
           </div>
           <button onClick={() => onDel(t)} className="rounded-lg p-1.5 text-gray-200 hover:text-red-500 hover:bg-red-50 transition">

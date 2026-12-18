@@ -1,5 +1,6 @@
 import { and, eq, gte, lte, ne, isNull, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
+import { currentMonthISO } from '../lib/dates.js'
 import { transactions, categories, income, recurringTransactions, portfolioSnapshots } from '../db/schema.js'
 import type {
   MonthComparison, MonthComparisonCategory,
@@ -180,8 +181,7 @@ export async function getCashFlowForecast(month: string, userId: string): Promis
 // 3. Evolução patrimonial consolidada (contas + investimentos)
 // ---------------------------------------------------------------------------
 export async function getNetWorthEvolution(userId: string, months = 12): Promise<NetWorthPoint[]> {
-  const now = new Date()
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const currentMonth = currentMonthISO()
 
   // Saldo das contas ao fim de cada mês = saldo inicial + movimentações até aquele mês.
   // Reaproveitamos listAccounts (saldo atual) e reconstruímos o histórico pela soma

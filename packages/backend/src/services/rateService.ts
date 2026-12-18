@@ -11,6 +11,24 @@
  */
 
 const BCB_BASE = 'https://api.bcb.gov.br/dados/serie'
+
+// Quando a API do Banco Central está fora, cada tela que usa renda fixa
+// esperava o timeout (10–15 s) de novo. Após uma falha, evita novas chamadas
+// por alguns minutos e usa as estimativas/fallbacks.
+const BCB_BACKOFF_MS = 10 * 60 * 1000
+let bcbUnavailableUntil = 0
+
+async function bcbFetch(url: string, init: RequestInit): Promise<Response | null> {
+  if (Date.now() < bcbUnavailableUntil) return null
+  try {
+    const resp = await fetch(url, init)
+    if (resp.status >= 500 || resp.status === 429) bcbUnavailableUntil = Date.now() + BCB_BACKOFF_MS
+    return resp
+  } catch {
+    bcbUnavailableUntil = Date.now() + BCB_BACKOFF_MS
+    return null
+  }
+}
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 horas (CDI muda no máximo 1x/dia)
 
 interface CachedValue<T> {
@@ -37,11 +55,11 @@ export async function getCurrentCdiAnnual(): Promise<number> {
   }
 
   try {
-    const resp = await fetch(`${BCB_BASE}/bcdata.sgs.4389/dados/ultimos/1?formato=json`, {
+    const resp = await bcbFetch(`${BCB_BASE}/bcdata.sgs.4389/dados/ultimos/1?formato=json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(10000),
     })
-    if (resp.ok) {
+    if (resp?.ok) {
       const data = await resp.json() as SgsPoint[]
       const value = parseFloat(data[0]?.valor ?? '')
       if (!isNaN(value)) {
@@ -81,11 +99,11 @@ export async function getCdiAccumulatedFactor(startDate: string, endDate: string
 
   try {
     const url = `${BCB_BASE}/bcdata.sgs.12/dados?formato=json&dataInicial=${toIsoBr(start)}&dataFinal=${toIsoBr(end)}`
-    const resp = await fetch(url, {
+    const resp = await bcbFetch(url, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
     })
-    if (resp.ok) {
+    if (resp?.ok) {
       const data = await resp.json() as SgsPoint[]
       let factor = 1
       for (const point of data) {
@@ -123,11 +141,11 @@ export async function getIpcaAccumulated12m(): Promise<number> {
   }
 
   try {
-    const resp = await fetch(`${BCB_BASE}/bcdata.sgs.433/dados/ultimos/12?formato=json`, {
+    const resp = await bcbFetch(`${BCB_BASE}/bcdata.sgs.433/dados/ultimos/12?formato=json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(10000),
     })
-    if (resp.ok) {
+    if (resp?.ok) {
       const data = await resp.json() as SgsPoint[]
       // Compor os 12 meses: produto dos (1 + ipca_mensal/100) - 1
       let factor = 1

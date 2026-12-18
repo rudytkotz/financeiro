@@ -1,6 +1,6 @@
 import { eq, sql, and, count } from 'drizzle-orm'
 import { db } from '../db/index.js'
-import { dependents, transactions } from '../db/schema.js'
+import { dependents, transactions, recurringTransactions } from '../db/schema.js'
 import type { Dependent } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 
@@ -95,6 +95,13 @@ export async function deleteDependent(id: string, userId: string): Promise<void>
     .where(and(eq(transactions.dependentId, id), eq(transactions.userId, userId)))
 
   if (total > 0) throw makeError(409, 'HAS_TRANSACTIONS', 'Não é possível remover este dependente pois existem transações vinculadas.')
+
+  // Recorrentes que usavam o dependente ficam sem dependente (senão a exclusão
+  // falhava por chave estrangeira).
+  await db
+    .update(recurringTransactions)
+    .set({ dependentId: null })
+    .where(and(eq(recurringTransactions.dependentId, id), eq(recurringTransactions.userId, userId)))
 
   await db.delete(dependents).where(and(eq(dependents.id, id), eq(dependents.userId, userId)))
 }

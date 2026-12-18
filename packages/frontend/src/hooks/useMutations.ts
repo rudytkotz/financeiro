@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { outflowAmount } from '@/lib/utils'
 import type {
   CreateTransactionPayload,
   UpdateTransactionPayload,
@@ -46,7 +47,7 @@ export function useUpdateTransaction() {
           const transactions = old.transactions.map((t) =>
             t.id === updated.id ? { ...t, ...updated } : t
           )
-          const total = transactions.reduce((s, t) => s + t.amount, 0)
+          const total = transactions.reduce((s, t) => s + outflowAmount(t), 0)
           return { transactions, total }
         }
       )

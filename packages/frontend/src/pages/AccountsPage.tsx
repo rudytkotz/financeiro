@@ -71,7 +71,7 @@ export default function AccountsPage() {
   const [selectedOrphanAccounts, setSelectedOrphanAccounts] = useState<Record<string, string>>({})
   const [toDelete, setToDelete] = useState<Account | null>(null)
 
-  const all = accounts ?? []
+  const all = useMemo(() => accounts ?? [], [accounts])
   const active = useMemo(() => all.filter((a) => !a.archived), [all])
   const archived = useMemo(() => all.filter((a) => a.archived), [all])
   const summaryById = useMemo(

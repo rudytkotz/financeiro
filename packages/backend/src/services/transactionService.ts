@@ -126,8 +126,9 @@ export async function listTransactions(params: ListTransactionsParams = {}, user
     .where(whereClause)
     .orderBy(orderBy)
 
-  // Calcular total (soma dos amounts)
-  const total = result.reduce((sum, t) => sum + t.amount, 0)
+  // Total líquido de saídas: despesas somam, reembolsos e receitas subtraem
+  // (receita é gravada positiva, então entra com o sinal invertido)
+  const total = result.reduce((sum, t) => sum + (t.kind === 'receita' ? -t.amount : t.amount), 0)
 
   return { transactions: result, total }
 }

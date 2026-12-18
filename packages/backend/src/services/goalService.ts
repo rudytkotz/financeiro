@@ -46,6 +46,14 @@ function withProgress(goal: Goal, accountBalance?: number): GoalWithProgress {
   return { ...goal, currentAmount: current, percentage, remaining }
 }
 
+/** Progresso da meta, usando o saldo real da conta quando a meta é ligada a uma. */
+async function withAccountProgress(goal: Goal, userId: string): Promise<GoalWithProgress> {
+  if (!goal.accountId) return withProgress(goal)
+  const accounts = await listAccounts(userId)
+  const balance = accounts.find((a) => a.id === goal.accountId)?.currentBalance ?? 0
+  return withProgress(goal, balance)
+}
+
 export async function listGoals(userId: string): Promise<GoalWithProgress[]> {
   const list = await db
     .select()
@@ -78,7 +86,7 @@ export async function createGoal(data: CreateGoalData, userId: string): Promise<
       userId,
     })
     .returning()
-  return withProgress(created)
+  return withAccountProgress(created, userId)
 }
 
 export async function updateGoal(id: string, data: UpdateGoalData, userId: string): Promise<GoalWithProgress> {
@@ -106,7 +114,7 @@ export async function updateGoal(id: string, data: UpdateGoalData, userId: strin
     .set(updates)
     .where(and(eq(goals.id, id), eq(goals.userId, userId)))
     .returning()
-  return withProgress(updated)
+  return withAccountProgress(updated, userId)
 }
 
 export async function deleteGoal(id: string, userId: string): Promise<void> {
@@ -174,5 +182,5 @@ export async function addContribution(goalId: string, data: AddContributionData,
     return g
   })
 
-  return withProgress(updated)
+  return withAccountProgress(updated, userId)
 }

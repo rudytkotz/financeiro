@@ -13,12 +13,14 @@ vi.mock('../db/index.js', () => ({
     select: () => ({ from: mockSelect }),
     insert: () => ({ values: mockInsert }),
     delete: () => ({ where: mockDelete }),
+    update: () => ({ set: () => ({ where: vi.fn().mockResolvedValue(undefined) }) }),
   },
 }))
 
 vi.mock('../db/schema.js', () => ({
   categories: { id: 'id', name: 'name', isDefault: 'is_default', userId: 'user_id' },
   transactions: { categoryId: 'category_id', userId: 'user_id' },
+  recurringTransactions: { categoryId: 'category_id', userId: 'user_id' },
 }))
 
 // Mock drizzle-orm operators so the service's query builders don't break

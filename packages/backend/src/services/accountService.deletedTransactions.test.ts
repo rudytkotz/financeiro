@@ -33,7 +33,12 @@ vi.mock('../db/schema.js', () => ({
     accountId: 'transactions.account_id',
     userId: 'transactions.user_id',
     amount: 'transactions.amount',
+    kind: 'transactions.kind',
     deletedAt: 'transactions.deleted_at',
+  },
+  recurringTransactions: {
+    accountId: 'recurring_transactions.account_id',
+    userId: 'recurring_transactions.user_id',
   },
   investments: {
     accountId: 'investments.account_id',
@@ -55,6 +60,7 @@ vi.mock('../lib/errors.js', () => ({
 vi.mock('./investmentService.js', () => ({
   getPortfolioSummary: vi.fn().mockResolvedValue({ totalInvested: 0 }),
   getRvPositions: vi.fn().mockResolvedValue([]),
+  getRfPositions: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('drizzle-orm', () => ({

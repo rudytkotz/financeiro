@@ -377,6 +377,19 @@ export async function addTransaction(investmentId: string, data: CreateTxData, u
   if (!data.quantity || data.quantity <= 0) throw makeError(422, 'VALIDATION_ERROR', 'A quantidade deve ser maior que zero.')
   if (!data.unitPrice || data.unitPrice <= 0) throw makeError(422, 'VALIDATION_ERROR', 'O preço unitário deve ser maior que zero.')
   if (!data.date) throw makeError(422, 'VALIDATION_ERROR', 'A data é obrigatória.')
+  if (data.fees !== undefined && data.fees < 0) throw makeError(422, 'VALIDATION_ERROR', 'As taxas não podem ser negativas.')
+
+  // Venda: não pode vender mais do que a posição na data da venda
+  if (data.operation === 'venda') {
+    const existingTxs = await db
+      .select()
+      .from(investmentTransactions)
+      .where(and(eq(investmentTransactions.investmentId, investmentId), eq(investmentTransactions.userId, userId)))
+    const held = computePosition(existingTxs.filter((t) => t.date <= data.date)).quantity
+    if (data.quantity > held + 1e-9) {
+      throw makeError(422, 'INSUFFICIENT_POSITION', `Quantidade de venda maior que a posição na data (${held}).`)
+    }
+  }
 
   const [created] = await db
     .insert(investmentTransactions)
@@ -483,9 +496,9 @@ export async function getRvPositions(userId: string): Promise<RvPosition[]> {
  * Resumo consolidado da carteira (RF + RV).
  */
 export async function getPortfolioSummary(userId: string): Promise<PortfolioSummary> {
-  const [rvPositions, rfInvestments] = await Promise.all([
+  const [rvPositions, rfPositions] = await Promise.all([
     getRvPositions(userId),
-    db.select().from(investments).where(and(eq(investments.userId, userId), eq(investments.type, 'renda_fixa'))),
+    getRfPositions(userId),
   ])
 
   // Renda variável: investido = soma preço médio; atual = soma valor de mercado
@@ -496,10 +509,11 @@ export async function getPortfolioSummary(userId: string): Promise<PortfolioSumm
     rvCurrent += pos.currentvalueTotal ?? pos.investedTotal // fallback se sem cotação
   }
 
-  // Renda fixa: valor aplicado (rentabilidade projetada fica para v2)
-  const rfTotal = rfInvestments.reduce((sum, inv) => sum + (inv.investedAmount ?? 0), 0)
+  // Renda fixa: aplicado x valor atualizado estimado (mesmo cálculo da tela de RF)
+  const rfInvested = rfPositions.reduce((sum, p) => sum + p.investedAmount, 0)
+  const rfTotal = rfPositions.reduce((sum, p) => sum + p.currentValue, 0)
 
-  const totalInvested = rvInvested + rfTotal
+  const totalInvested = rvInvested + rfInvested
   const totalCurrent = rvCurrent + rfTotal
   const totalProfitLoss = totalCurrent - totalInvested
   const totalProfitLossPct = totalInvested > 0

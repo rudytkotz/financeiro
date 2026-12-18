@@ -88,7 +88,13 @@ await app.register(rateLimit, {
 // ---------------------------------------------------------------------------
 // JWT
 // ---------------------------------------------------------------------------
-await app.register(fastifyJwt, { secret: jwtSecret })
+// Tokens expiram em 30 dias (antes valiam para sempre). maxAge também
+// invalida tokens antigos, emitidos sem data de expiração, após 30 dias.
+await app.register(fastifyJwt, {
+  secret: jwtSecret,
+  sign: { expiresIn: '30d' },
+  verify: { maxAge: '30d' },
+})
 
 // Error handler global padronizado
 registerErrorHandler(app)
@@ -187,6 +193,12 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'))
 // Start
 // ---------------------------------------------------------------------------
 import { startTelegramBot } from './services/telegramBot.js'
+
+// Erros assíncronos não tratados (ex: handlers do bot do Telegram que falham
+// ao acessar o banco) não devem derrubar o servidor inteiro: apenas registra.
+process.on('unhandledRejection', (reason) => {
+  app.log.error({ err: reason }, 'Promise rejeitada sem tratamento')
+})
 
 try {
   await app.listen({ port: env.PORT, host: env.HOST })

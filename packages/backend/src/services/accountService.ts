@@ -1,9 +1,9 @@
 import { eq, and, sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
-import { accounts, transactions, investments } from '../db/schema.js'
+import { accounts, transactions, investments, recurringTransactions } from '../db/schema.js'
 import type { Account } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
-import { getPortfolioSummary, getRvPositions } from './investmentService.js'
+import { getPortfolioSummary, getRvPositions, getRfPositions } from './investmentService.js'
 import { assertAccountOwnership, assertDependentOwnership } from '../lib/ownership.js'
 import { signedOutflowSql } from '../lib/money.js'
 
@@ -169,20 +169,15 @@ function validate(data: CreateAccountData | UpdateAccountData, currentType?: str
 export async function getInvestedByAccount(userId: string): Promise<Map<string, { value: number; count: number }>> {
   const result = new Map<string, { value: number; count: number }>()
 
-  // Renda fixa: soma do valor aplicado por conta
-  const rfAgg = await db
-    .select({
-      accountId: investments.accountId,
-      total: sql<string>`COALESCE(SUM(${investments.investedAmount}), 0)`,
-      count: sql<string>`COUNT(*)`,
-    })
-    .from(investments)
-    .where(and(eq(investments.userId, userId), eq(investments.type, 'renda_fixa')))
-    .groupBy(investments.accountId)
-
-  for (const r of rfAgg) {
-    if (!r.accountId) continue
-    result.set(r.accountId, { value: Number(r.total), count: Number(r.count) })
+  // Renda fixa: valor atualizado estimado por conta (mesmo cálculo da tela de RF)
+  const rfPositions = await getRfPositions(userId)
+  for (const p of rfPositions) {
+    const accId = p.investment.accountId
+    if (!accId) continue
+    const prev = result.get(accId) ?? { value: 0, count: 0 }
+    prev.value += p.currentValue
+    prev.count += 1
+    result.set(accId, prev)
   }
 
   // Renda variável: valor atual de mercado por conta (reaproveita posições)
@@ -464,6 +459,8 @@ export async function deleteAccount(id: string, userId: string): Promise<void> {
   // Desvincula transações antes de remover a conta (mantém o histórico)
   await db.transaction(async (tx) => {
     await tx.update(transactions).set({ accountId: null }).where(and(eq(transactions.accountId, id), eq(transactions.userId, userId)))
+    // Recorrentes vinculadas à conta ficam sem conta (senão a exclusão falhava por chave estrangeira)
+    await tx.update(recurringTransactions).set({ accountId: null }).where(and(eq(recurringTransactions.accountId, id), eq(recurringTransactions.userId, userId)))
     await tx.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
   })
 }

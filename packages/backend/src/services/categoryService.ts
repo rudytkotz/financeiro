@@ -1,6 +1,6 @@
 import { eq, sql, and, asc, count } from 'drizzle-orm'
 import { db } from '../db/index.js'
-import { categories, transactions } from '../db/schema.js'
+import { categories, transactions, recurringTransactions } from '../db/schema.js'
 import type { Category } from '../db/schema.js'
 import { makeError, type ServiceError } from '../lib/errors.js'
 
@@ -189,6 +189,13 @@ export async function deleteCategory(id: string, userId: string): Promise<void> 
     .where(and(eq(transactions.categoryId, id), eq(transactions.userId, userId)))
 
   if (total > 0) throw makeError(409, 'HAS_TRANSACTIONS', 'Não é possível excluir uma categoria com transações vinculadas.')
+
+  // Recorrentes que usavam a categoria ficam sem categoria (senão a exclusão
+  // falhava por chave estrangeira). Orçamentos da categoria saem em cascata.
+  await db
+    .update(recurringTransactions)
+    .set({ categoryId: null })
+    .where(and(eq(recurringTransactions.categoryId, id), eq(recurringTransactions.userId, userId)))
 
   await db.delete(categories).where(and(eq(categories.id, id), eq(categories.userId, userId)))
 }
