@@ -177,63 +177,51 @@ function DayList({ items, lookups, onOpen, onTogglePaid }: {
   items: Transaction[]; lookups: Lookups
   onOpen: (t: Transaction) => void; onTogglePaid: (t: Transaction) => void
 }) {
-  const groups = useMemo(() => {
-    const map = new Map<string, Transaction[]>()
-    for (const t of [...items].sort((a, b) => b.date.localeCompare(a.date))) {
-      const arr = map.get(t.date) ?? []
-      arr.push(t)
-      map.set(t.date, arr)
-    }
-    return [...map.entries()]
-  }, [items])
+  // Lista corrida (boa para conferir muitas contas): data numa coluna à esquerda
+  const sorted = useMemo(() => [...items].sort((a, b) => b.date.localeCompare(a.date)), [items])
 
   return (
-    <div className="space-y-4">
-      {groups.map(([date, dayItems]) => (
-        <section key={date}>
-          <h4 className="mb-1.5 px-1 text-xs font-semibold text-gray-500">{dayLabel(date)}</h4>
-          <ul className="divide-y divide-gray-50 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-            {dayItems.map((t) => {
-              const out = outflowAmount(t)
-              const pending = t.paid === false
-              const receita = t.kind === 'receita'
-              const cat = t.categoryId ? lookups.catById.get(t.categoryId) : undefined
-              const acc = t.accountId ? lookups.accById.get(t.accountId)?.name : null
-              const meta = [
-                t.kind === 'transfer' ? 'Transferência' : cat?.name ?? 'Sem categoria',
-                acc,
-                t.dependentId ? lookups.depById.get(t.dependentId) : null,
-              ].filter(Boolean).join(' · ')
-              return (
-                <li key={t.id} className="flex items-center gap-3 px-3 py-3 transition hover:bg-gray-50 sm:px-4">
-                  <button onClick={() => onOpen(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Editar ${t.description}`}>
-                    <TxIcon t={t} catById={lookups.catById} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-gray-900">{t.description}</span>
-                        <Installment t={t} />
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-gray-400">{meta}</span>
-                    </span>
-                  </button>
-                  <span className="flex flex-shrink-0 flex-col items-end gap-1">
-                    <span className={cn('text-sm font-semibold tabular', out < 0 ? 'text-emerald-600' : 'text-gray-900', pending && 'text-gray-400')}>{signed(out)}</span>
-                    {pending && (
-                      <button onClick={() => onTogglePaid(t)}
-                        title={receita ? 'Marcar como recebido hoje' : 'Marcar como pago hoje'}
-                        className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition hover:bg-amber-100">
-                        <Clock className="h-3 w-3" />
-                        {receita ? 'A receber' : 'A pagar'} · marcar {receita ? 'recebido' : 'pago'}
-                      </button>
-                    )}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <ul className="divide-y divide-gray-50 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+      {sorted.map((t, i) => {
+        const out = outflowAmount(t)
+        const pending = t.paid === false
+        const receita = t.kind === 'receita'
+        const cat = t.categoryId ? lookups.catById.get(t.categoryId) : undefined
+        const acc = t.accountId ? lookups.accById.get(t.accountId)?.name : null
+        const meta = [
+          t.kind === 'transfer' ? 'Transferência' : cat?.name ?? 'Sem categoria',
+          acc,
+          t.dependentId ? lookups.depById.get(t.dependentId) : null,
+        ].filter(Boolean).join(' · ')
+        const sameDay = i > 0 && sorted[i - 1].date === t.date
+        return (
+          <li key={t.id} className="flex items-center gap-3 px-3 py-2.5 transition hover:bg-gray-50 sm:px-4">
+            <button onClick={() => onOpen(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Editar ${t.description}`}>
+              <span title={dayLabel(t.date)} className={cn('w-10 flex-shrink-0 text-center text-[11px] font-medium tabular', sameDay ? 'text-gray-300' : 'text-gray-500')}>{shortDate(t.date)}</span>
+              <TxIcon t={t} catById={lookups.catById} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-sm text-gray-800">{t.description}</span>
+                  <Installment t={t} />
+                </span>
+                <span className="block truncate text-[11px] text-gray-400">{meta}</span>
+              </span>
+            </button>
+            <span className="flex flex-shrink-0 flex-col items-end gap-1">
+              <span className={cn('text-sm font-medium tabular', out < 0 ? 'text-emerald-600' : 'text-gray-700', pending && 'text-gray-400')}>{signed(out)}</span>
+              {pending && (
+                <button onClick={() => onTogglePaid(t)}
+                  title={receita ? 'Marcar como recebido hoje' : 'Marcar como pago hoje'}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition hover:bg-amber-100">
+                  <Clock className="h-3 w-3" />
+                  {receita ? 'A receber' : 'A pagar'}
+                </button>
+              )}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
