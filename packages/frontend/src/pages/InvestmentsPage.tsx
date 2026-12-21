@@ -21,7 +21,7 @@ import { useAccounts } from '@/hooks/useAccounts'
 import type { RvPosition } from '@financeiro/shared'
 import {
   TrendingUp, TrendingDown, PieChart as PieIcon, Plus, Trash2, Landmark,
-  LineChart as LineIcon, Wallet, Percent, ChevronDown, Coins, Target, AlertTriangle, FileText, Pencil, CalendarDays,
+  LineChart as LineIcon, Wallet, Percent, ChevronDown, Coins, Target, AlertTriangle, FileText, Pencil, CalendarDays, MoreHorizontal,
 } from 'lucide-react'
 import NewRvModal from '@/components/investments/NewRvModal'
 import NewRfModal from '@/components/investments/NewRfModal'
@@ -33,6 +33,7 @@ import TaxReportModal from '@/components/investments/TaxReportModal'
 import PriceAlertsPanel from '@/components/investments/PriceAlertsPanel'
 import type { Investment } from '@financeiro/shared'
 import { formatBRL } from '@/lib/money'
+import ActionMenu from '@/components/ActionMenu'
 
 function fmt(cents: number): string {
   return formatBRL(cents)
@@ -207,40 +208,33 @@ export default function InvestmentsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-emerald-100 p-2.5">
-            <LineIcon className="h-5 w-5 text-emerald-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Investimentos</h1>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Carteira completa de renda fixa e variável
-              {cdiAnnual !== null && <span className="ml-1 text-emerald-600 font-medium">· CDI {cdiAnnual.toFixed(2)}% a.a.</span>}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Investimentos</h1>
+          <p className="text-sm text-gray-500">
+            Sua carteira de renda fixa e variável
+            {cdiAnnual !== null && <span className="ml-1 font-medium text-emerald-600">· CDI {cdiAnnual.toFixed(2)}% a.a.</span>}
+          </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <button onClick={() => setTaxModalOpen(true)} title="Resumo para a declaração de Imposto de Renda"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <FileText className="h-4 w-4" /> Relatório IR
-          </button>
-          <button onClick={() => setTargetsModalOpen(true)} title="Defina quanto quer ter em cada classe de ativo"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Target className="h-4 w-4" /> Alocação ideal
-          </button>
-          <button onClick={() => setDividendModalOpen(true)} title="Registrar dividendos, JCP ou rendimentos recebidos"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Coins className="h-4 w-4" /> Lançar provento
-          </button>
-          <button onClick={() => setRfModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition active:scale-95">
-            <Plus className="h-4 w-4" /> Renda fixa
-          </button>
-          <button onClick={() => setRvModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 shadow-sm transition active:scale-95">
-            <Plus className="h-4 w-4" /> Renda variável
-          </button>
+        <div className="flex items-center gap-2">
+          <ActionMenu
+            ariaLabel="Mais ações"
+            trigger={<MoreHorizontal className="h-4 w-4" />}
+            triggerClassName="rounded-xl border border-gray-200 bg-white p-2.5 text-gray-500 transition hover:bg-gray-50 hover:text-gray-700"
+            items={[
+              { label: 'Relatório IR', description: 'Resumo para a declaração de Imposto de Renda', icon: FileText, onClick: () => setTaxModalOpen(true) },
+              { label: 'Alocação ideal', description: 'Quanto quer ter em cada classe de ativo', icon: Target, onClick: () => setTargetsModalOpen(true) },
+            ]}
+          />
+          <ActionMenu
+            trigger={<><Plus className="h-4 w-4" /> Adicionar</>}
+            triggerClassName="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90 active:scale-95"
+            items={[
+              { label: 'Renda variável', description: 'Ações, FIIs, ETFs, BDRs e cripto', icon: LineIcon, onClick: () => setRvModalOpen(true) },
+              { label: 'Renda fixa', description: 'CDB, Tesouro, LCI/LCA, poupança', icon: Landmark, onClick: () => setRfModalOpen(true) },
+              { label: 'Provento recebido', description: 'Dividendos, JCP e rendimentos', icon: Coins, onClick: () => setDividendModalOpen(true) },
+            ]}
+          />
         </div>
       </div>
 

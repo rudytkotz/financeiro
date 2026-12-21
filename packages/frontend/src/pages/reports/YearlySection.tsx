@@ -35,19 +35,19 @@ export default function YearlySection() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Receitas</p>
               <p className="mt-1 text-lg font-bold text-emerald-600 lg:text-xl">{fmt(data.totalIncome)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-red-300 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Despesas</p>
               <p className="mt-1 text-lg font-bold text-red-600 lg:text-xl">{fmt(data.totalExpenses)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Saldo</p>
               <p className={`mt-1 text-lg font-bold lg:text-xl ${data.balance >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{fmt(data.balance)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-blue-400 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Taxa de poupança</p>
               <p className="mt-1 text-lg font-bold text-gray-900 lg:text-xl">{data.savingsRate.toFixed(0)}%</p>
             </div>

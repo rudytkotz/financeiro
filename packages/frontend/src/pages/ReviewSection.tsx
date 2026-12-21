@@ -78,7 +78,7 @@ export default function ReviewSection() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Para revisar</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900">Para revisar</h1>
         <p className="mt-0.5 text-xs text-gray-400">
           Lançamentos sem categoria ou vindos do Telegram. {data && data.count > list.length ? `Mostrando ${list.length} de ${data.count}.` : ''}
         </p>

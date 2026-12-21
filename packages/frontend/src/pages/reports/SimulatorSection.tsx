@@ -96,19 +96,19 @@ export default function SimulatorSection() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><Wallet className="h-4 w-4" /><span className="text-[11px] font-semibold uppercase tracking-wider">Patrimônio final</span></div>
           <p className="mt-1 text-lg font-bold text-gray-900 lg:text-xl">{fmt(result.finalBalance)}</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-gray-300 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><PiggyBank className="h-4 w-4" /><span className="text-[11px] font-semibold uppercase tracking-wider">Total aportado</span></div>
           <p className="mt-1 text-lg font-bold text-gray-700 lg:text-xl">{fmt(result.totalInvested)}</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><TrendingUp className="h-4 w-4" /><span className="text-[11px] font-semibold uppercase tracking-wider">Rendimento</span></div>
           <p className="mt-1 text-lg font-bold text-emerald-600 lg:text-xl">{fmt(result.totalReturn)}</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-amber-400 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><Coins className="h-4 w-4" /><span className="text-[11px] font-semibold uppercase tracking-wider">Dividendo/mês no fim</span></div>
           <p className="mt-1 text-lg font-bold text-amber-600 lg:text-xl">{fmt(result.monthlyDividendAtEnd)}</p>
           <p className="text-[11px] text-gray-400">acum.: {fmt(result.totalDividends)}</p>

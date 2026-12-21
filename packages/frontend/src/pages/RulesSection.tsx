@@ -57,7 +57,7 @@ export default function RulesSection() {
       <div className="flex items-center gap-3">
         <div className="rounded-xl bg-violet-100 p-2.5"><Sparkles className="h-5 w-5 text-violet-600" /></div>
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Regras automáticas</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Regras automáticas</h1>
           <p className="mt-0.5 text-xs text-gray-400">Se a descrição contém o texto, o lançamento já entra com a categoria, o dependente ou a conta escolhidos. Vale para importação, Telegram e novo lançamento. Maiúsculas e acentos não importam.</p>
         </div>
       </div>

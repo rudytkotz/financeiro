@@ -406,7 +406,7 @@ export default function AdminPage() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Administração</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Administração</h1>
           <p className="text-xs text-gray-400 mt-0.5">{getMonthLabel(month)}</p>
         </div>
         <button onClick={() => setShowCreateForm(!showCreateForm)}

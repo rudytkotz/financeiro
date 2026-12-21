@@ -76,7 +76,7 @@ export default function BillsSection() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">A pagar e a receber</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">A pagar e a receber</h1>
           <p className="mt-0.5 text-xs text-gray-400">Contas vencidas e as próximas. Recorrentes aparecem aqui sozinhas.</p>
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-gray-100 bg-white p-1 shadow-sm">
@@ -90,15 +90,15 @@ export default function BillsSection() {
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <div className="rounded-xl border border-l-4 border-l-red-400 bg-white px-4 py-3 shadow-sm">
+        <div className="rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Vencido</p>
           <p className="mt-0.5 text-base font-bold text-red-600">{formatCurrency(data.totals.overduePay + data.invoices.filter((i) => i.dueDate < data.today).reduce((s, i) => s + i.remaining, 0))}</p>
         </div>
-        <div className="rounded-xl border border-l-4 border-l-amber-400 bg-white px-4 py-3 shadow-sm">
+        <div className="rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">A pagar em {days} dias</p>
           <p className="mt-0.5 text-base font-bold text-gray-900">{formatCurrency(data.totals.upcomingPay + data.invoices.filter((i) => i.dueDate >= data.today).reduce((s, i) => s + i.remaining, 0))}</p>
         </div>
-        <div className="col-span-2 rounded-xl border border-l-4 border-l-emerald-400 bg-white px-4 py-3 shadow-sm sm:col-span-1">
+        <div className="col-span-2 rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm sm:col-span-1">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">A receber</p>
           <p className="mt-0.5 text-base font-bold text-emerald-600">{formatCurrency(data.totals.overdueReceive + data.totals.upcomingReceive)}</p>
         </div>

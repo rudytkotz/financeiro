@@ -35,7 +35,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-gray-900">Minha conta</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900">Minha conta</h1>
         <p className="text-sm text-gray-500">Compartilhamento, segurança e backup.</p>
       </div>
       {actAs ? (

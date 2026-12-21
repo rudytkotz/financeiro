@@ -112,7 +112,7 @@ export function DependentsSection() {
             <Users className="h-5 w-5 text-violet-600" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900">Dependentes</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">Dependentes</h1>
             <p className="text-xs text-gray-400 mt-0.5">
               Pessoas associadas às suas transações
               {mainDependent && (

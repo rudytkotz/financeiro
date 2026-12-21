@@ -37,7 +37,7 @@ export default function DebtsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Dívidas e financiamentos</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Dívidas e financiamentos</h1>
           <p className="text-sm text-gray-500">Saldo devedor, parcelas e simulação de amortização</p>
         </div>
         <button onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">

@@ -29,21 +29,21 @@ export default function CashFlowSection() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <div className="flex items-center gap-2 text-gray-400"><Wallet className="h-4 w-4" /><span className="text-[11px] font-semibold uppercase tracking-wider">Saldo hoje</span></div>
               <p className={`mt-1 text-lg font-bold lg:text-xl ${data.currentBalance >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{fmt(data.currentBalance)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-red-300 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">A sair</p>
               <p className="mt-1 text-lg font-bold text-red-600 lg:text-xl">{fmt(data.projectedExpenses)}</p>
               <p className="text-[11px] text-gray-400">já saiu: {fmt(data.realizedExpenses)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">A entrar</p>
               <p className="mt-1 text-lg font-bold text-emerald-600 lg:text-xl">{fmt(data.projectedIncome)}</p>
               <p className="text-[11px] text-gray-400">já entrou: {fmt(data.realizedIncome)}</p>
             </div>
-            <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Saldo projetado</p>
               <p className={`mt-1 text-lg font-bold lg:text-xl ${data.projectedEndBalance >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{fmt(data.projectedEndBalance)}</p>
               <p className="text-[11px] text-gray-400">fim do mês</p>

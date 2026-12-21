@@ -293,7 +293,7 @@ export function CategoriesSection() {
           <Tag className="h-5 w-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Categorias</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Categorias</h1>
           <p className="text-xs text-gray-400 mt-0.5">
             {(categories ?? []).length} categorias · clique no lápis para editar nome, cor e categoria mãe
           </p>

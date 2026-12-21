@@ -30,20 +30,20 @@ export default function NetWorthSection() {
     <div className="space-y-4">
       {last && (
         <div className={`grid grid-cols-1 gap-3 ${last.debts > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
-          <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Patrimônio total</p>
             <p className="mt-1 text-xl font-bold text-gray-900">{fmt(last.total)}</p>
           </div>
-          <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Em contas</p>
             <p className="mt-1 text-xl font-bold text-gray-700">{fmt(last.accounts)}</p>
           </div>
-          <div className="rounded-2xl border border-l-4 border-l-amber-400 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Investido</p>
             <p className="mt-1 text-xl font-bold text-gray-700">{fmt(last.investments)}</p>
           </div>
           {last.debts > 0 && (
-            <div className="rounded-2xl border border-l-4 border-l-red-400 bg-white p-4 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Dívidas</p>
               <p className="mt-1 text-xl font-bold text-red-600">− {fmt(last.debts)}</p>
             </div>

@@ -25,7 +25,7 @@ export default function ReportsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Relatórios</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-gray-900">Relatórios</h1>
         <p className="text-sm text-gray-500">Análises, projeções e simulações</p>
       </div>
 

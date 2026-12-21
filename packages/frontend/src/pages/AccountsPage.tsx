@@ -144,7 +144,7 @@ export default function AccountsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Contas</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Contas</h1>
           <p className="text-sm text-gray-500">Onde o seu dinheiro está</p>
         </div>
         <div className="flex gap-2">
@@ -274,22 +274,22 @@ function OverviewTab({ patrimonio, saldoContas, totalInvested, cartoes, totalUso
     <div className="space-y-5">
       {/* Cards de resumo */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-l-4 border-l-primary/60 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><WalletIcon className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-wider">Patrimônio</span></div>
           <p className={`mt-1.5 text-xl font-bold lg:text-2xl ${patrimonio >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(patrimonio)}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">Contas + investimentos</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-emerald-400 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><Landmark className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-wider">Em contas</span></div>
           <p className={`mt-1.5 text-xl font-bold lg:text-2xl ${saldoContas >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(saldoContas)}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">Saldo disponível</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-amber-400 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><TrendingUp className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-wider">Investido</span></div>
           <p className="mt-1.5 text-xl font-bold text-gray-900 lg:text-2xl">{formatCurrency(totalInvested)}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">Vinculado a contas</p>
         </div>
-        <div className="rounded-2xl border border-l-4 border-l-blue-400 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 text-gray-400"><CreditCardIcon className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-wider">Cartões</span></div>
           <p className="mt-1.5 text-xl font-bold text-gray-900 lg:text-2xl">{cartoes.length}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">

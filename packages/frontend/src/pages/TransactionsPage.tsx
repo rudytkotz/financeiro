@@ -321,7 +321,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
       {/* ── HEADER ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Transações</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Transações</h1>
           <p className="text-xs text-gray-400 mt-0.5">Despesas e receitas do mês</p>
         </div>
         <div className="flex items-center gap-2">

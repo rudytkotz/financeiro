@@ -38,7 +38,7 @@ export function ImportsHistorySection() {
           <History className="h-5 w-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Histórico de Importações</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Histórico de Importações</h1>
           <p className="text-xs text-gray-400 mt-0.5">
             {(imports ?? []).length} importação(ões) registrada(s)
           </p>
