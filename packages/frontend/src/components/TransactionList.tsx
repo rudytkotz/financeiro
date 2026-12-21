@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Transaction, Category, Dependent, Account, InvoiceListItem, InvoiceStatus } from '@financeiro/shared'
-import { CreditCard, ChevronDown, Clock, ArrowRight } from 'lucide-react'
+import { CreditCard, ChevronDown, Clock, ArrowRight, Layers } from 'lucide-react'
 import { categoryIcon, categoryColor } from '@/lib/categoryIcon'
 import { useInvoices } from '@/hooks/useBills'
 import { cn, outflowAmount } from '@/lib/utils'
@@ -71,7 +71,14 @@ function TxIcon({ t, catById, size = 'md' }: { t: Transaction; catById: Lookups[
 
 function Installment({ t }: { t: Transaction }) {
   if (!t.installmentCurrent || !t.installmentTotal) return null
-  return <span className="flex-shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">{t.installmentCurrent}/{t.installmentTotal}</span>
+  const total = Math.abs(t.amount) * t.installmentTotal
+  return (
+    <span title={`Parcela ${t.installmentCurrent} de ${t.installmentTotal} · compra de ${formatBRL(total)}`}
+      className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
+      <Layers className="h-3 w-3" />{t.installmentCurrent}/{t.installmentTotal}
+      <span className="hidden font-medium text-indigo-500 sm:inline">· de {formatBRL(total)}</span>
+    </span>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -148,11 +155,13 @@ function CardGroup({ accountId, name, items, lookups, onOpen, defaultOpen }: {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-sm text-gray-800">{t.description}</span>
-                        <Installment t={t} />
                       </span>
                       <span className="block truncate text-[11px] text-gray-400">{meta}</span>
                     </span>
-                    <span className={cn('flex-shrink-0 text-sm font-medium tabular', out < 0 ? 'text-emerald-600' : 'text-gray-700')}>{signed(out)}</span>
+                    <span className="flex flex-shrink-0 flex-col items-end gap-1">
+                      <span className={cn('text-sm font-medium tabular', out < 0 ? 'text-emerald-600' : 'text-gray-700')}>{signed(out)}</span>
+                      <Installment t={t} />
+                    </span>
                   </button>
                 </li>
               )
@@ -202,13 +211,13 @@ function DayList({ items, lookups, onOpen, onTogglePaid }: {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate text-sm text-gray-800">{t.description}</span>
-                  <Installment t={t} />
                 </span>
                 <span className="block truncate text-[11px] text-gray-400">{meta}</span>
               </span>
             </button>
             <span className="flex flex-shrink-0 flex-col items-end gap-1">
               <span className={cn('text-sm font-medium tabular', out < 0 ? 'text-emerald-600' : 'text-gray-700', pending && 'text-gray-400')}>{signed(out)}</span>
+              <Installment t={t} />
               {pending && (
                 <button onClick={() => onTogglePaid(t)}
                   title={receita ? 'Marcar como recebido hoje' : 'Marcar como pago hoje'}
