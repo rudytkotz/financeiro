@@ -21,8 +21,10 @@ import {
   CreditCard, Smartphone, Wallet, Banknote,
   Search, Filter, Plus, X,
   ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users, MoreHorizontal,
-  CalendarClock, Inbox, Sparkles, CheckCircle2, Clock,
+  CalendarClock, Inbox, Sparkles, CheckCircle2, Clock, List, Table2, ChevronRight,
 } from 'lucide-react'
+import { categoryIcon, categoryColor } from '@/lib/categoryIcon'
+import { PageSkeleton } from '@/components/Skeleton'
 import { api } from '@/lib/api'
 import { ImportSection } from './ImportPage'
 import { CategoriesSection } from './CategoriesPage'
@@ -108,6 +110,9 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const [showFilters, setShowFilters] = useState(!!navState?.accountId)
 
   const [modalOpen, setModalOpen] = useState(false)
+  // Lista (estilo app de banco) ou planilha (edição rápida na tabela); fica lembrado
+  const [view, setView] = useState<'lista' | 'planilha'>(() => (localStorage.getItem('tx_view') === 'planilha' ? 'planilha' : 'lista'))
+  function changeView(v: 'lista' | 'planilha') { setView(v); localStorage.setItem('tx_view', v) }
   // Botão "+" / "Nova transação" do menu: abre o formulário (de qualquer tela)
   const openNewSignal = navState?.openNew
   useEffect(() => {
@@ -205,6 +210,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const pmSummary = useMemo(() => {
     const map = new Map<string, number>()
     for (const t of transactions) {
+      if (t.kind === 'receita') continue // painel de gastos: receitas não entram
       const pm = (t as any).paymentMethod || 'credito'
       map.set(pm, (map.get(pm) ?? 0) + outflowAmount(t))
     }
@@ -216,6 +222,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const catSummary = useMemo(() => {
     const map = new Map<string, { name: string; total: number; count: number }>()
     for (const t of rawTransactions) {
+      if (t.kind === 'receita') continue // painel de gastos: receitas não entram
       const key = t.categoryId ?? '__none__'
       const name = t.categoryId ? (categoryMap.get(t.categoryId) ?? 'Sem categoria') : 'Sem categoria'
       const prev = map.get(key) ?? { name, total: 0, count: 0 }
@@ -232,6 +239,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
     // independente do filtro ativo
     const map = new Map<string, { name: string; total: number; count: number }>()
     for (const t of rawTransactions) {
+      if (t.kind === 'receita') continue // painel de gastos: receitas não entram
       const key = t.dependentId ?? '__none__'
       const dep = t.dependentId ? (dependents ?? []).find(d => d.id === t.dependentId) : null
       if (!dep && t.dependentId) continue // skip unknown
@@ -269,6 +277,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   }, [])
   const clearFilters = () => { setCategoryId(''); setDependentIds([]); setAccountId(''); setPaymentMethodFilter(''); setSearchText('') }
   function handleOpenCreate() { setEditingTransaction(null); setModalOpen(true) }
+  function handleOpenEdit(t: Transaction) { setEditingTransaction(t); setModalOpen(true) }
   function handleCloseModal() { setModalOpen(false); setEditingTransaction(null) }
   async function handleSubmit(data: { date: string; description: string; amount: number; categoryId: string; dependentId: string | null; accountId: string | null; kind: 'despesa' | 'receita'; operationType: 'despesa' | 'reembolso'; installmentTotal: number; paymentMethod: string; tags: string | null; attachmentUrl: string | null; attachmentName: string | null; paid?: boolean }) {
     if (editingTransaction) await updateMutation.mutateAsync({ id: editingTransaction.id, payload: data })
@@ -356,30 +365,28 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
       {/* ── INDICATORS PANEL ── */}
       {transactions.length > 0 && (
         <div className="space-y-3">
-          {/* Summary row: despesas / reembolsos / líquido / sem categoria */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-l-4 border-l-red-300 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Despesas</p>
-              <p className="mt-0.5 text-sm sm:text-base font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
-              <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) > 0).length} lançamentos</p>
+          {/* Resumo do mês: entradas, saídas e saldo numa faixa só */}
+          <div className="grid grid-cols-3 divide-x divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div className="px-3 py-3 sm:px-5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500"><span className="h-2 w-2 rounded-full bg-emerald-500" />Entradas</p>
+              <p className="mt-1 text-sm font-bold text-emerald-600 tabular sm:text-lg">{formatCurrency(Math.abs(totalRefunds))}</p>
             </div>
-            <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Entradas</p>
-              <p className="mt-0.5 text-sm sm:text-base font-bold text-emerald-600">{formatCurrency(Math.abs(totalRefunds))}</p>
-              <p className="text-[10px] text-gray-400">{transactions.filter(t => outflowAmount(t) < 0).length} lançamentos</p>
+            <div className="px-3 py-3 sm:px-5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500"><span className="h-2 w-2 rounded-full bg-rose-500" />Saídas</p>
+              <p className="mt-1 text-sm font-bold text-gray-900 tabular sm:text-lg">{formatCurrency(totalExpenses)}</p>
             </div>
-            <div className={`rounded-xl border border-l-4 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3 ${total >= 0 ? 'border-l-gray-300' : 'border-l-emerald-400'}`}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Líquido</p>
-              <p className={`mt-0.5 text-sm sm:text-base font-bold ${total < 0 ? 'text-emerald-600' : 'text-gray-800'}`}>{formatCurrency(total)}</p>
-              <p className="text-[10px] text-gray-400">{transactions.length} transações</p>
-            </div>
-            <div className={`rounded-xl border border-l-4 bg-white px-3 py-2.5 shadow-sm sm:px-4 sm:py-3 cursor-pointer transition hover:bg-gray-50 ${categoryId === '__none__' ? 'ring-2 ring-amber-300' : ''} ${uncategorized > 0 ? 'border-l-amber-400' : 'border-l-gray-200'}`}
-              onClick={() => uncategorized > 0 && setCategoryId(categoryId === '__none__' ? '' : '__none__')}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Sem categoria</p>
-              <p className={`mt-0.5 text-sm sm:text-base font-bold ${uncategorized > 0 ? 'text-amber-600' : 'text-gray-400'}`}>{uncategorized}</p>
-              <p className="text-[10px] text-gray-400">transações</p>
+            <div className="px-3 py-3 sm:px-5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500"><span className="h-2 w-2 rounded-full bg-primary" />Saldo</p>
+              <p className={`mt-1 text-sm font-bold tabular sm:text-lg ${total <= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(-total)}</p>
             </div>
           </div>
+          {uncategorized > 0 && (
+            <button onClick={() => setCategoryId(categoryId === '__none__' ? '' : '__none__')}
+              className={`flex w-full items-center gap-2 rounded-xl border px-4 py-2.5 text-left text-xs font-medium transition ${categoryId === '__none__' ? 'border-amber-300 bg-amber-100 text-amber-900' : 'border-amber-100 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}>
+              <Tag className="h-4 w-4" />
+              {uncategorized} {uncategorized === 1 ? 'transação sem categoria' : 'transações sem categoria'} · {categoryId === '__none__' ? 'mostrando só elas (toque para ver todas)' : 'toque para ver'}
+            </button>
+          )}
 
           {/* Por categoria */}
           {catSummary.length > 0 && (
@@ -467,6 +474,16 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
             </button>
           )}
         </div>
+        <div className="flex rounded-xl border border-gray-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Modo de exibição">
+          <button onClick={() => changeView('lista')} aria-pressed={view === 'lista'} title="Lista por dia"
+            className={cn('rounded-lg p-2 transition', view === 'lista' ? 'bg-primary/10 text-primary' : 'text-gray-400 hover:text-gray-600')}>
+            <List className="h-4 w-4" />
+          </button>
+          <button onClick={() => changeView('planilha')} aria-pressed={view === 'planilha'} title="Planilha (edição rápida)"
+            className={cn('rounded-lg p-2 transition', view === 'planilha' ? 'bg-primary/10 text-primary' : 'text-gray-400 hover:text-gray-600')}>
+            <Table2 className="h-4 w-4" />
+          </button>
+        </div>
         <button onClick={() => setShowFilters(!showFilters)}
           className={`relative rounded-xl border p-2.5 shadow-sm transition active:scale-95 ${showFilters || activeFilterCount > 0 ? 'border-primary/30 bg-primary/5 text-primary' : 'border-gray-200 bg-white text-gray-400 hover:text-gray-600'}`}>
           <Filter className="h-4 w-4" />
@@ -531,7 +548,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
 
       {/* ── CONTENT ── */}
       {isLoading ? (
-        <div className="flex justify-center py-16"><div className="h-7 w-7 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" /></div>
+        <PageSkeleton cards={0} rows={8} />
       ) : transactions.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-2xl bg-gray-100 p-5 mb-4"><CreditCard className="h-10 w-10 text-gray-300" /></div>
@@ -551,6 +568,12 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
             </>
           )}
         </div>
+      ) : view === 'lista' ? (
+        <TransactionDayList
+          transactions={transactions}
+          cats={categories ?? []} deps={dependents ?? []} accs={accounts ?? []}
+          onOpen={handleOpenEdit} onTogglePaid={togglePaid}
+        />
       ) : (
         <>
           {/* DESKTOP TABLE */}
@@ -946,6 +969,112 @@ function MoreMenu({ items }: { items: { label: string; icon: typeof Download; on
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// ===========================================================================
+// LISTA POR DIA (estilo app de banco)
+// ===========================================================================
+const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+
+function isoToday(offsetDays = 0) {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function dayLabel(iso: string) {
+  if (iso === isoToday()) return 'Hoje'
+  if (iso === isoToday(-1)) return 'Ontem'
+  if (iso === isoToday(1)) return 'Amanhã'
+  const [y, m, d] = iso.split('-').map(Number)
+  const wd = WEEKDAYS[new Date(y, m - 1, d).getDay()]
+  return `${wd.charAt(0).toUpperCase()}${wd.slice(1)}, ${d} de ${MONTHS_LONG[m - 1]}`
+}
+
+function TransactionDayList({ transactions, cats, deps, accs, onOpen, onTogglePaid }: {
+  transactions: Transaction[]; cats: Category[]; deps: Dependent[]; accs: Account[]
+  onOpen: (t: Transaction) => void; onTogglePaid: (t: Transaction) => void
+}) {
+  // Agrupa por dia, do mais recente para o mais antigo
+  const groups = useMemo(() => {
+    const map = new Map<string, Transaction[]>()
+    for (const t of [...transactions].sort((a, b) => b.date.localeCompare(a.date))) {
+      const arr = map.get(t.date) ?? []
+      arr.push(t)
+      map.set(t.date, arr)
+    }
+    return [...map.entries()]
+  }, [transactions])
+  const catById = useMemo(() => new Map(cats.map((c) => [c.id, c])), [cats])
+  const depById = useMemo(() => new Map(deps.map((d) => [d.id, d.name])), [deps])
+  const accById = useMemo(() => new Map(accs.map((a) => [a.id, a.name])), [accs])
+
+  return (
+    <div className="space-y-5 pb-4">
+      {groups.map(([date, items]) => {
+        const dayTotal = items.reduce((acc, t) => acc + outflowAmount(t), 0)
+        return (
+          <section key={date}>
+            <div className="mb-1.5 flex items-baseline justify-between px-1">
+              <h3 className="text-xs font-semibold text-gray-500">{dayLabel(date)}</h3>
+              <span className={cn('text-xs font-medium tabular', dayTotal > 0 ? 'text-gray-500' : 'text-emerald-600')}>
+                {dayTotal > 0 ? '−' : '+'} {formatCurrency(Math.abs(dayTotal))}
+              </span>
+            </div>
+            <ul className="divide-y divide-gray-50 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+              {items.map((t) => {
+                const cat = t.categoryId ? catById.get(t.categoryId) : undefined
+                const Icon = categoryIcon(cat?.name)
+                const color = categoryColor(cat?.name, cat?.color)
+                const out = outflowAmount(t)
+                const pending = t.paid === false
+                const meta = [
+                  cat?.name ?? 'Sem categoria',
+                  t.accountId ? accById.get(t.accountId) : null,
+                  t.dependentId ? depById.get(t.dependentId) : null,
+                ].filter(Boolean).join(' · ')
+                return (
+                  <li key={t.id}>
+                    <div className="group flex items-center gap-3 px-3 py-3 transition hover:bg-gray-50 sm:px-4">
+                      <button onClick={() => onOpen(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Editar ${t.description}`}>
+                        <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full" style={{ background: `${color}1f`, color }}>
+                          <Icon className="h-[18px] w-[18px]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-medium text-gray-900">{t.description}</span>
+                            {t.installmentCurrent && t.installmentTotal && (
+                              <span className="flex-shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">{t.installmentCurrent}/{t.installmentTotal}</span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-gray-400">{meta}</span>
+                        </span>
+                      </button>
+                      <span className="flex flex-shrink-0 flex-col items-end gap-0.5">
+                        <span className={cn('text-sm font-semibold tabular', out < 0 ? 'text-emerald-600' : 'text-gray-900')}>
+                          {out < 0 ? '+ ' : '− '}{formatCurrency(Math.abs(out))}
+                        </span>
+                        <button onClick={() => onTogglePaid(t)}
+                          title={pending ? 'Marcar como pago hoje' : 'Voltar para pendente'}
+                          className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium transition',
+                            pending ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'text-gray-400 hover:bg-gray-100')}>
+                          {pending
+                            ? <><Clock className="h-3 w-3" />{t.kind === 'receita' ? 'A receber' : 'A pagar'}</>
+                            : <><CheckCircle2 className="h-3 w-3 text-emerald-500" />{t.kind === 'receita' ? 'Recebido' : 'Pago'}</>}
+                        </button>
+                      </span>
+                      <ChevronRight className="hidden h-4 w-4 flex-shrink-0 text-gray-300 group-hover:text-gray-500 sm:block" />
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })}
     </div>
   )
 }

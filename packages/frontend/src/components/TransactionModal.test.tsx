@@ -53,12 +53,12 @@ describe('TransactionModal', () => {
 
   it('renders create mode title', () => {
     render(<TransactionModal {...defaultProps} />)
-    expect(screen.getByText('Nova Transação')).toBeInTheDocument()
+    expect(screen.getByText('Nova transação')).toBeInTheDocument()
   })
 
   it('renders edit mode title with prefilled values', () => {
     render(<TransactionModal {...defaultProps} transaction={sampleTransaction} />)
-    expect(screen.getByText('Editar Transação')).toBeInTheDocument()
+    expect(screen.getByText('Editar transação')).toBeInTheDocument()
     expect(screen.getByDisplayValue('2024-03-15')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Supermercado ABC')).toBeInTheDocument()
     expect(screen.getByDisplayValue('150,00')).toBeInTheDocument()
@@ -66,10 +66,9 @@ describe('TransactionModal', () => {
 
   it('shows validation errors for empty fields', async () => {
     render(<TransactionModal {...defaultProps} />)
-    fireEvent.click(screen.getByText('Criar'))
+    fireEvent.click(screen.getByText('Adicionar'))
 
     await waitFor(() => {
-      expect(screen.getByText('Data é obrigatória')).toBeInTheDocument()
       expect(screen.getByText('Descrição é obrigatória')).toBeInTheDocument()
       expect(screen.getByText('Valor mínimo: R$ 0,01')).toBeInTheDocument()
       expect(screen.getByText('Categoria é obrigatória')).toBeInTheDocument()
@@ -86,7 +85,7 @@ describe('TransactionModal', () => {
     fireEvent.change(screen.getByLabelText('Valor (R$)'), { target: { value: '10,00' } })
     fireEvent.change(screen.getByLabelText('Categoria'), { target: { value: 'cat-1' } })
 
-    fireEvent.click(screen.getByText('Criar'))
+    fireEvent.click(screen.getByText('Adicionar'))
 
     await waitFor(() => {
       expect(screen.getByText('Descrição deve ter no máximo 255 caracteres')).toBeInTheDocument()
@@ -101,7 +100,7 @@ describe('TransactionModal', () => {
     fireEvent.change(screen.getByLabelText('Valor (R$)'), { target: { value: '10000000,00' } })
     fireEvent.change(screen.getByLabelText('Categoria'), { target: { value: 'cat-1' } })
 
-    fireEvent.click(screen.getByText('Criar'))
+    fireEvent.click(screen.getByText('Adicionar'))
 
     await waitFor(() => {
       expect(screen.getByText('Valor máximo: R$ 9.999.999,99')).toBeInTheDocument()
@@ -117,7 +116,7 @@ describe('TransactionModal', () => {
     fireEvent.change(screen.getByLabelText('Valor (R$)'), { target: { value: '25,50' } })
     fireEvent.change(screen.getByLabelText('Categoria'), { target: { value: 'cat-1' } })
 
-    fireEvent.click(screen.getByText('Criar'))
+    fireEvent.click(screen.getByText('Adicionar'))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith({
@@ -145,7 +144,7 @@ describe('TransactionModal', () => {
     fireEvent.change(screen.getByLabelText('Valor (R$)'), { target: { value: '25,50' } })
     fireEvent.change(screen.getByLabelText('Categoria'), { target: { value: 'cat-1' } })
 
-    fireEvent.click(screen.getByText('Criar'))
+    fireEvent.click(screen.getByText('Adicionar'))
 
     await waitFor(() => {
       expect(screen.getByText('Erro de rede')).toBeInTheDocument()
