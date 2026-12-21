@@ -3,9 +3,10 @@ import { parseQuantity } from '@/lib/utils'
 import { useAddInvestmentTransaction, useDeleteInvestmentTransaction, useUpdateInvestmentTransaction } from '@/hooks/useInvestments'
 import type { RvPosition, InvestmentTransaction, InvestmentOperation } from '@financeiro/shared'
 import { X, Plus, Trash2, ArrowDownCircle, ArrowUpCircle, Pencil, Check, Split, Gift } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function formatCurrency(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function brlToCents(value: string): number | null {

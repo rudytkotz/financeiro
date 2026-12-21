@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { Coins, TrendingUp, Wallet, PiggyBank } from 'lucide-react'
 import type { CompoundSimInput, CompoundSimResult } from '@financeiro/shared'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function parseCurrency(v: string): number {
   const n = Number(v.replace(/\s/g, '').replace('R$', '').replace(/\./g, '').replace(',', '.'))

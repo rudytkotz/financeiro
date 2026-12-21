@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useYearlyReport } from '@/hooks/useAnalytics'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function monthShort(ym: string) {
   const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']

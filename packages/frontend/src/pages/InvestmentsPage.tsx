@@ -32,9 +32,10 @@ import TargetsModal from '@/components/investments/TargetsModal'
 import TaxReportModal from '@/components/investments/TaxReportModal'
 import PriceAlertsPanel from '@/components/investments/PriceAlertsPanel'
 import type { Investment } from '@financeiro/shared'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function fmtShort(cents: number): string {
   return (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

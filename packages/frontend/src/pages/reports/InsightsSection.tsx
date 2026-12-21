@@ -4,9 +4,10 @@ import { Sankey, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Cart
 import { api } from '@/lib/api'
 import MonthPicker, { currentMonth } from '@/components/MonthPicker'
 import type { InsightsResult } from '@financeiro/shared'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 const INCOME_COLOR = '#10b981'

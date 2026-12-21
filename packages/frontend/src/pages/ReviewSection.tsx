@@ -9,9 +9,10 @@ import { suggestRuleText } from '@/lib/rules'
 import { toast } from '@/lib/toast'
 import { cn, outflowAmount } from '@/lib/utils'
 import { CategoryOptions } from '@/lib/categories'
+import { formatBRL } from '@/lib/money'
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 const selectCls = 'rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-primary'

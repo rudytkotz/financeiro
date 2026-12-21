@@ -2,9 +2,10 @@ import { useState } from 'react'
 import MonthPicker from '@/components/MonthPicker'
 import { useCashFlow } from '@/hooks/useAnalytics'
 import { ArrowDownCircle, ArrowUpCircle, Repeat, Wallet } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function currentMonth() {
   const d = new Date()

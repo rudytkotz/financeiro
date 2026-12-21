@@ -9,6 +9,7 @@ import { api } from '@/lib/api'
 import { Repeat, Plus, Trash2, TrendingUp, TrendingDown, Power, RefreshCw } from 'lucide-react'
 import AccountSelect from '@/components/AccountSelect'
 import { CategoryOptions } from '@/lib/categories'
+import { formatBRL } from '@/lib/money'
 
 function getCurrentMonth() {
   const d = new Date()
@@ -16,7 +17,7 @@ function getCurrentMonth() {
 }
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function parseCurrency(value: string): number {

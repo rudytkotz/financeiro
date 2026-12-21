@@ -4,9 +4,10 @@ import { useAccounts } from '@/hooks/useAccounts'
 import AccountSelect from '@/components/AccountSelect'
 import type { Goal, Account } from '@financeiro/shared'
 import { Target, Plus, Trash2, PiggyBank, Check, Link2 } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function parseCurrency(value: string): number {

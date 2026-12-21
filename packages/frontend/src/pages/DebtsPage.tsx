@@ -6,9 +6,10 @@ import AccountSelect from '@/components/AccountSelect'
 import { CategoryOptions } from '@/lib/categories'
 import type { Debt, PrepaymentSimulation } from '@financeiro/shared'
 import { Landmark, Plus, Trash2, ChevronDown, ChevronUp, Calculator, X } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function parseCurrency(value: string): number {
   const n = Number(value.replace(/\s/g, '').replace('R$', '').replace(/\./g, '').replace(',', '.'))

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Bell, Trash2, RotateCcw } from 'lucide-react'
 import { usePriceAlerts, useCreatePriceAlert, useTogglePriceAlert, useDeletePriceAlert } from '@/hooks/useInvestments'
 import type { RvPosition } from '@financeiro/shared'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function toCents(value: string): number | null {

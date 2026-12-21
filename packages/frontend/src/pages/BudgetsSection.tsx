@@ -3,9 +3,10 @@ import { useBudgets, useSetBudget, useSetBudgetCap, useApplyBudgetSuggestions } 
 import type { BudgetRow } from '@financeiro/shared'
 import { Target, Check, Pencil, Sparkles, Repeat, X } from 'lucide-react'
 import MonthPicker, { currentMonth, monthLabel } from '@/components/MonthPicker'
+import { formatBRL } from '@/lib/money'
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function parseCurrency(value: string): number {

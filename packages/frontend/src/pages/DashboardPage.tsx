@@ -1,9 +1,11 @@
 import { useState, useMemo } from 'react'
-import { Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
+import { Cell, Tooltip, Legend, PieChart, Pie, ResponsiveContainer, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { Link, useNavigate } from 'react-router-dom'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useDependents } from '@/hooks/useDependents'
 import MonthPicker from '@/components/MonthPicker'
+import { Skeleton } from '@/components/Skeleton'
+import { formatBRL } from '@/lib/money'
 import DependentMultiSelect, { PERSONAL_ID } from '@/components/DependentMultiSelect'
 import { useCategories } from '@/hooks/useCategories'
 import { usePortfolioSummary } from '@/hooks/useInvestments'
@@ -36,10 +38,7 @@ function getCurrentMonth(): string {
 }
 
 function formatCurrency(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  })
+  return formatBRL(cents)
 }
 
 function formatMonthLabel(month: string): string {
@@ -87,17 +86,20 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 md:text-2xl">Painel Financeiro</h1>
-          <p className="text-sm text-gray-500">Resumo do mês</p>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">Painel</h1>
+          <p className="text-sm text-gray-500">Como está o seu mês</p>
         </div>
         <MonthPicker value={month} onChange={setMonth} />
       </div>
 
-      {/* Alertas financeiros */}
-      <AlertsBanner alerts={alerts} />
-
       {isLoading && (
-        <div className="flex justify-center py-16"><div className="h-7 w-7 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" /></div>
+        <div className="space-y-4" aria-busy="true" aria-label="Carregando">
+          <Skeleton className="h-44 w-full rounded-3xl" />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        </div>
       )}
 
       {isError && !isLoading && (
@@ -123,70 +125,22 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <TelegramTip />
-
-      <PendingStrip />
 
       {dashboard && !isLoading && (
         <>
-          {/* Summary Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {/* Total gastos */}
-            <div className="rounded-xl border border-l-4 border-l-red-400 bg-white p-3.5 sm:p-5 shadow-sm">
-              <div className="flex items-center gap-2">
-                <div className="rounded-lg bg-red-50 p-2">
-                  <TrendingDown className="h-5 w-5 text-red-500" />
-                </div>
-                <span className="text-sm font-medium text-gray-500">Total gastos</span>
-              </div>
-              <p className="mt-2 sm:mt-3 text-lg sm:text-2xl font-bold text-gray-900">{formatCurrency(dashboard.totalExpenses)}</p>
-              <p className="mt-1 text-xs text-gray-400">
-                Pessoal: {formatCurrency(dashboard.totalUserExpenses)}
-              </p>
-            </div>
+          {/* Destaque do mês: saldo, receitas x despesas */}
+          <HeroCard
+            balance={balance}
+            income={transactionIncome}
+            expenses={dashboard.totalExpenses}
+            personal={dashboard.totalUserExpenses}
+            incomeAmount={incomeAmount}
+            month={month}
+          />
 
-            {/* Renda */}
-            <IncomeCard incomeAmount={incomeAmount} transactionIncome={transactionIncome} month={month} />
-
-            {/* Saldo */}
-            <div className={`rounded-xl border border-l-4 bg-white p-3.5 sm:p-5 shadow-sm ${balance >= 0 ? 'border-l-emerald-400' : 'border-l-red-400'}`}>
-              <div className="flex items-center gap-2">
-                <div className={`rounded-lg p-2 ${balance >= 0 ? 'bg-emerald-50' : 'bg-red-50'}`}>
-                  <DollarSign className={`h-5 w-5 ${balance >= 0 ? 'text-emerald-500' : 'text-red-500'}`} />
-                </div>
-                <span className="text-sm font-medium text-gray-500">Saldo</span>
-              </div>
-              <p className={`mt-2 sm:mt-3 text-lg sm:text-2xl font-bold ${balance >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                {formatCurrency(balance)}
-              </p>
-              {transactionIncome > 0 && (
-                <p className="mt-1 text-xs text-gray-400">
-                  Gastou {Math.round((dashboard.totalExpenses / transactionIncome) * 100)}% das receitas
-                </p>
-              )}
-            </div>
-
-            {/* Gastos por forma de pagamento resumo */}
-            <div className="rounded-xl border border-l-4 border-l-primary/50 bg-white p-3.5 sm:p-5 shadow-sm">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="rounded-lg bg-primary/10 p-2">
-                  <CreditCard className="h-5 w-5 text-primary" />
-                </div>
-                <span className="text-sm font-medium text-gray-500">Por tipo</span>
-              </div>
-              <div className="space-y-2">
-                {(dashboard.expensesByPaymentMethod ?? []).map((pm) => {
-                  const info = PAYMENT_METHOD_LABELS[pm.paymentMethod] ?? PAYMENT_METHOD_LABELS.outros
-                  return (
-                    <div key={pm.paymentMethod} className="flex items-center justify-between">
-                      <span className="text-xs text-gray-600">{info.label}</span>
-                      <span className="text-xs font-semibold">{formatCurrency(pm.amount)}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
+          {/* Pendências e alertas, compactos */}
+          <PendingStrip />
+          <AlertsBanner alerts={alerts} />
 
           {/* Saúde financeira e projeção */}
           <FinancialHealthSection health={health} />
@@ -197,13 +151,13 @@ export default function DashboardPage() {
           {/* Charts row */}
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
             {/* Gastos — Distribuição por categoria */}
-            <div className="rounded-xl border bg-white p-6 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
                   <h2 className="text-base font-semibold text-gray-900">Gastos por categoria</h2>
                   <p className="text-[11px] text-gray-400">Clique numa categoria para ver as transações</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-gray-400 flex-shrink-0" />
                   {/* Filtro por dependente */}
                   <DependentMultiSelect
@@ -230,44 +184,62 @@ export default function DashboardPage() {
               {(dashboard.expensesByCategory ?? []).length === 0 ? (
                 <p className="text-gray-500 text-sm">Nenhum dado disponível.</p>
               ) : (
+                <>
+                <CategoryDonut
+                  items={dashboard.expensesByCategory ?? []}
+                  total={(dashboard.expensesByCategory ?? []).reduce((acc, c) => acc + c.amount, 0)}
+                  colorFor={(id, i) => categoryColorMap.get(id ?? '') ?? CATEGORY_COLORS[i % CATEGORY_COLORS.length]}
+                />
                 <CategoryBars
                   items={dashboard.expensesByCategory ?? []}
                   colorFor={(id, i) => categoryColorMap.get(id ?? '') ?? CATEGORY_COLORS[i % CATEGORY_COLORS.length]}
                   onSelect={(categoryId) => navigate('/transactions', { state: { month, categoryId, dependentIds: catDependentIds, paymentMethod: catPaymentMethod } })}
                 />
+                </>
               )}
             </div>
 
             {/* Barra — Gastos por forma de pagamento */}
-            <div className="rounded-xl border bg-white p-6 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-base font-semibold text-gray-900 mb-4">Por forma de pagamento</h2>
               {(dashboard.expensesByPaymentMethod ?? []).length === 0 ? (
                 <p className="text-gray-500 text-sm">Nenhum dado disponível.</p>
               ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={(dashboard.expensesByPaymentMethod ?? []).map((pm) => ({
-                    name: PAYMENT_METHOD_LABELS[pm.paymentMethod]?.label ?? pm.paymentMethod,
-                    valor: pm.amount / 100,
-                    fill: PAYMENT_METHOD_LABELS[pm.paymentMethod]?.color ?? '#6b7280',
-                  }))}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `R$${v}`} />
-                    <Tooltip formatter={(value: number) => [`R$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`, 'Valor']} />
-                    <Bar dataKey="valor" radius={[6, 6, 0, 0]}>
-                      {(dashboard.expensesByPaymentMethod ?? []).map((pm, i) => (
-                        <Cell key={i} fill={PAYMENT_METHOD_LABELS[pm.paymentMethod]?.color ?? '#6b7280'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <ul className="space-y-3">
+                  {[...(dashboard.expensesByPaymentMethod ?? [])].sort((x, y) => y.amount - x.amount).map((pm) => {
+                    const info = PAYMENT_METHOD_LABELS[pm.paymentMethod] ?? PAYMENT_METHOD_LABELS.outros
+                    const Icon = info.icon
+                    const totalPm = (dashboard.expensesByPaymentMethod ?? []).reduce((acc, x) => acc + x.amount, 0)
+                    const pct = totalPm > 0 ? (pm.amount / totalPm) * 100 : 0
+                    return (
+                      <li key={pm.paymentMethod}>
+                        <button onClick={() => navigate('/transactions', { state: { month, paymentMethod: pm.paymentMethod } })}
+                          className="group flex w-full items-center gap-3 rounded-xl px-1 py-1 text-left transition hover:bg-gray-50">
+                          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full" style={{ background: `${info.color}1a`, color: info.color }}>
+                            <Icon className="h-5 w-5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2 text-sm">
+                              <span className="font-medium text-gray-700">{info.label}</span>
+                              <span className="font-semibold text-gray-900 tabular">{formatCurrency(pm.amount)}</span>
+                            </span>
+                            <span className="mt-1.5 block h-1.5 w-full rounded-full bg-gray-100">
+                              <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: info.color }} />
+                            </span>
+                          </span>
+                          <span className="w-9 text-right text-xs text-gray-400">{pct.toFixed(0)}%</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
               )}
             </div>
           </div>
 
           {/* Gastos por dependente */}
           {(dashboard.expensesByDependent ?? []).length > 0 && (
-            <div className="rounded-xl border bg-white p-6 shadow-sm">
+            <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-base font-semibold text-gray-900">Gastos por dependente</h2>
               <p className="mb-4 text-[11px] text-gray-400">Clique para ver as transações de cada um</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -293,6 +265,8 @@ export default function DashboardPage() {
           )}
         </>
       )}
+
+      <TelegramTip />
     </div>
   )
 }
@@ -302,25 +276,35 @@ export default function DashboardPage() {
 // ---------------------------------------------------------------------------
 
 function AlertsBanner({ alerts }: { alerts?: Alert[] }) {
+  const [expanded, setExpanded] = useState(false)
   if (!alerts || alerts.length === 0) return null
 
-  const styleFor = (s: Alert['severity']) =>
-    s === 'danger'
-      ? 'border-red-200 bg-red-50 text-red-700'
-      : s === 'warning'
-        ? 'border-amber-200 bg-amber-50 text-amber-700'
-        : 'border-blue-200 bg-blue-50 text-blue-700'
+  const dot = (sev: Alert['severity']) =>
+    sev === 'danger' ? 'bg-red-500' : sev === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
+  const worst = alerts.some((a) => a.severity === 'danger') ? 'danger' : alerts.some((a) => a.severity === 'warning') ? 'warning' : 'info'
+  const box = worst === 'danger' ? 'border-red-100 bg-red-50/60' : worst === 'warning' ? 'border-amber-100 bg-amber-50/60' : 'border-blue-100 bg-blue-50/60'
+  const shown = expanded ? alerts : alerts.slice(0, 1)
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
-        <Bell className="h-4 w-4" /> Alertas
+    <div className={`rounded-2xl border px-4 py-3 ${box}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+          <Bell className="h-4 w-4" /> {alerts.length} {alerts.length === 1 ? 'alerta' : 'alertas'}
+        </span>
+        {alerts.length > 1 && (
+          <button onClick={() => setExpanded((e) => !e)} className="text-[11px] font-medium text-gray-500 hover:text-gray-800">
+            {expanded ? 'Mostrar menos' : `Ver todos (${alerts.length})`}
+          </button>
+        )}
       </div>
-      {alerts.map((a, i) => (
-        <div key={i} className={`rounded-lg border px-4 py-2.5 text-sm ${styleFor(a.severity)}`}>
-          {a.message}
-        </div>
-      ))}
+      <ul className="mt-1.5 space-y-1">
+        {shown.map((a, i) => (
+          <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
+            <span className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${dot(a.severity)}`} />
+            <span>{a.message}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -340,7 +324,7 @@ function FinancialHealthSection({ health }: { health?: FinancialHealth }) {
   }))
 
   return (
-    <div className="rounded-xl border bg-white p-6 shadow-sm">
+    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-4 flex items-center gap-2">
         <div className="rounded-lg bg-indigo-50 p-2">
           <Activity className="h-5 w-5 text-indigo-500" />
@@ -412,7 +396,7 @@ function InvestmentsOverview({ portfolio }: { portfolio?: PortfolioSummary }) {
   const isPositive = profit >= 0
 
   return (
-    <div className="rounded-xl border bg-white p-6 shadow-sm">
+    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="rounded-lg bg-indigo-50 p-2">
@@ -488,7 +472,9 @@ function InvestmentsOverview({ portfolio }: { portfolio?: PortfolioSummary }) {
 // Inline editable income card
 // ---------------------------------------------------------------------------
 
-function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: number; transactionIncome: number; month: string }) {
+function HeroCard({ balance, income, expenses, personal, incomeAmount, month }: {
+  balance: number; income: number; expenses: number; personal: number; incomeAmount: number; month: string
+}) {
   const [editing, setEditing] = useState(false)
   const [display, setDisplay] = useState('')
   const setIncomeMutation = useSetIncome()
@@ -497,7 +483,6 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
     setDisplay(incomeAmount > 0 ? (incomeAmount / 100).toFixed(2).replace('.', ',') : '')
     setEditing(true)
   }
-
   const handleSave = () => {
     setEditing(false)
     const cleaned = display.replace(/\s/g, '').replace('R$', '').replace(/\./g, '').replace(',', '.')
@@ -508,37 +493,73 @@ function IncomeCard({ incomeAmount, transactionIncome, month }: { incomeAmount: 
     setIncomeMutation.mutate({ month, payload: { amount: cents } })
   }
 
+  // Quanto das receitas já foi gasto (barra de progresso)
+  const spentPct = income > 0 ? Math.min((expenses / income) * 100, 100) : expenses > 0 ? 100 : 0
+  const over = income > 0 && expenses > income
+
   return (
-    <div className="rounded-xl border border-l-4 border-l-emerald-400 bg-white p-3.5 sm:p-5 shadow-sm">
-      <div className="flex items-center gap-2">
-        <div className="rounded-lg bg-green-100 p-2">
-          <TrendingUp className="h-5 w-5 text-green-600" />
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 p-5 text-white shadow-xl shadow-indigo-500/20 sm:p-7">
+      <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
+      <div className="pointer-events-none absolute -bottom-24 right-24 h-56 w-56 rounded-full bg-white/5" />
+
+      <div className="relative grid gap-6 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+        <div>
+          <p className="text-sm font-medium text-white/70">Saldo do mês</p>
+          <p className="mt-1 text-4xl font-bold tracking-tight tabular sm:text-5xl">{formatCurrency(balance)}</p>
+          <p className="mt-2 text-xs text-white/70">
+            {balance >= 0 ? 'Sobrou dinheiro até agora 🎉' : 'Você gastou mais do que recebeu neste mês'}
+          </p>
         </div>
-        <span className="text-sm font-medium text-gray-500">Receitas</span>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-white/80">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-400/25"><TrendingUp className="h-3.5 w-3.5 text-emerald-200" /></span>
+              Receitas
+            </span>
+            <p className="mt-1.5 text-lg font-bold tabular">{formatCurrency(income)}</p>
+          </div>
+          <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-white/80">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-rose-400/25"><TrendingDown className="h-3.5 w-3.5 text-rose-200" /></span>
+              Despesas
+            </span>
+            <p className="mt-1.5 text-lg font-bold tabular">{formatCurrency(expenses)}</p>
+          </div>
+        </div>
       </div>
-      <p className="mt-2 sm:mt-3 text-lg sm:text-2xl font-bold text-gray-900">{formatCurrency(transactionIncome)}</p>
-      {editing ? (
-        <div className="mt-1 flex items-center gap-1">
-          <span className="text-[11px] text-gray-500">Renda mensal R$</span>
-          <input
-            autoFocus
-            type="text"
-            inputMode="decimal"
-            value={display}
-            onChange={(e) => setDisplay(e.target.value)}
-            onBlur={handleSave}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(false) }}
-            className="w-24 rounded border border-emerald-300 px-1.5 py-0.5 text-xs focus:outline-none"
-            aria-label="Valor da renda mensal"
-          />
+
+      <div className="relative mt-5">
+        <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+          <div className={`h-full rounded-full ${over ? 'bg-rose-300' : 'bg-emerald-300'}`} style={{ width: `${spentPct}%` }} />
         </div>
-      ) : (
-        <button onClick={startEdit} className="mt-1 text-left text-[11px] text-gray-400 hover:text-emerald-600">
-          {incomeAmount > 0
-            ? <>Renda mensal: {formatCurrency(incomeAmount)} · editar</>
-            : <>Informar renda mensal</>}
-        </button>
-      )}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/75">
+          <span>
+            {income > 0 ? `Gastou ${Math.round((expenses / income) * 100)}% das receitas` : 'Nenhuma receita lançada neste mês'}
+            {' · '}Pessoal: {formatCurrency(personal)}
+          </span>
+          {editing ? (
+            <span className="flex items-center gap-1">
+              Renda mensal R$
+              <input
+                autoFocus
+                type="text"
+                inputMode="decimal"
+                value={display}
+                onChange={(e) => setDisplay(e.target.value)}
+                onBlur={handleSave}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(false) }}
+                className="w-24 rounded-md border border-white/30 bg-white/15 px-1.5 py-0.5 text-xs text-white placeholder:text-white/50 focus:outline-none"
+                aria-label="Valor da renda mensal"
+              />
+            </span>
+          ) : (
+            <button onClick={startEdit} className="rounded-full bg-white/10 px-2.5 py-1 font-medium text-white/90 hover:bg-white/20">
+              {incomeAmount > 0 ? <>Renda mensal {formatCurrency(incomeAmount)} · editar</> : <>+ Informar renda mensal</>}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -613,11 +634,14 @@ function CategoryBars({ items, colorFor, onSelect }: {
   onSelect: (categoryId: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const sorted = [...items].sort((a, b) => b.amount - a.amount)
   const max = sorted[0]?.amount ?? 0
+  const visible = showAll ? sorted : sorted.slice(0, 6)
   return (
+    <>
     <ul className="space-y-1">
-      {sorted.map((c, i) => (
+      {visible.map((c, i) => (
         <li key={c.categoryId ?? i}>
           <button
             onClick={() => c.categoryId && onSelect(c.categoryId)}
@@ -663,6 +687,37 @@ function CategoryBars({ items, colorFor, onSelect }: {
         </li>
       ))}
     </ul>
+    {sorted.length > 6 && (
+      <button onClick={() => setShowAll((v) => !v)} className="mt-2 w-full rounded-lg py-1.5 text-xs font-medium text-primary hover:bg-primary/5">
+        {showAll ? 'Mostrar menos' : `Ver todas as ${sorted.length} categorias`}
+      </button>
+    )}
+    </>
+  )
+}
+
+/** Rosca com o total gasto no meio. */
+function CategoryDonut({ items, total, colorFor }: {
+  items: { categoryId: string | null; categoryName: string; amount: number }[]
+  total: number
+  colorFor: (categoryId: string | null, index: number) => string
+}) {
+  const sorted = [...items].sort((a, b) => b.amount - a.amount)
+  return (
+    <div className="relative mx-auto mb-4 h-48 w-48">
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie data={sorted} dataKey="amount" nameKey="categoryName" innerRadius="68%" outerRadius="100%" paddingAngle={2} stroke="none" isAnimationActive={false}>
+            {sorted.map((c, i) => <Cell key={c.categoryId ?? i} fill={colorFor(c.categoryId, i)} />)}
+          </Pie>
+          <Tooltip formatter={(v: number) => [formatCurrency(v), 'Gasto']} />
+        </PieChart>
+      </ResponsiveContainer>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-[11px] text-gray-400">Total gasto</span>
+        <span className="text-lg font-bold text-gray-900 tabular">{formatCurrency(total)}</span>
+      </div>
+    </div>
   )
 }
 

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { CreditCard, Wallet } from 'lucide-react'
 import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import AccountsPage from './AccountsPage'
 
@@ -99,6 +100,23 @@ vi.mock('@/hooks/useAccounts', () => ({
   useAccountsOverview: () => ({ data: undefined }),
 }))
 
+// Faturas do cartão (a tela busca pelo hook useInvoices)
+vi.mock('@/hooks/useBills', () => ({
+  useInvoices: () => ({
+    data: {
+      openMonth: '2024-02',
+      creditLimit: null,
+      available: null,
+      usage: 1200,
+      invoices: [{
+        referenceMonth: '2024-02', status: 'aberta', total: 1200, paidAmount: 0, remaining: 1200,
+        closingDate: '2024-02-10', dueDate: '2024-02-20', transactionCount: 1,
+      }],
+    },
+    isLoading: false,
+  }),
+}))
+
 vi.mock('@/hooks/useDependents', () => ({
   useDependents: () => ({ data: [] }),
 }))
@@ -138,9 +156,9 @@ describe('AccountsPage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     const warnings = errorSpy.mock.calls.flat().join(' ')
@@ -152,9 +170,9 @@ describe('AccountsPage', () => {
 
   it('soma o saldo em contas com o total investido no patrimônio', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByText('R$ 70,00')).toBeInTheDocument()
@@ -164,9 +182,9 @@ describe('AccountsPage', () => {
 
   it('mostra o uso total do limite dos cartões na visão geral', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByText(/Uso: R\$ 12,00/i)).toBeInTheDocument()
@@ -175,9 +193,9 @@ describe('AccountsPage', () => {
 
   it('oferece ação para adicionar cartão vinculado a uma conta pai', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByRole('button', { name: /adicionar cartão/i })).toBeInTheDocument()
@@ -185,9 +203,9 @@ describe('AccountsPage', () => {
 
   it('exibe investimentos sem conta vinculada na visão geral', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByText(/investimentos sem conta/i)).toBeInTheDocument()
@@ -196,9 +214,9 @@ describe('AccountsPage', () => {
 
   it('permite vincular investimento órfão a uma conta existente', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByRole('button', { name: /vincular/i })).toBeInTheDocument()
@@ -206,9 +224,9 @@ describe('AccountsPage', () => {
 
   it('indica que o cartão não possui limite definido', () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <AccountsPage />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
 
     expect(screen.getByText(/sem limite definido/i)).toBeInTheDocument()

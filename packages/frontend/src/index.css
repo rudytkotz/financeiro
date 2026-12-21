@@ -168,3 +168,20 @@
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 }
+
+@layer components {
+  /* Modo "esconder valores": borra gráficos e campos de valor fora de foco */
+  .hide-values .recharts-cartesian-axis-tick-value,
+  .hide-values .recharts-label,
+  .hide-values .recharts-pie-label-text,
+  .hide-values .recharts-tooltip-wrapper,
+  .hide-values input[inputmode='decimal']:not(:focus),
+  .hide-values .money {
+    filter: blur(6px);
+  }
+
+  /* Números alinhados (valores em listas e tabelas) */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}

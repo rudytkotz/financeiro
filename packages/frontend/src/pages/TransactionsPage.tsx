@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from 'react'
+import { useMemo, useState, useCallback, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useTransactions } from '@/hooks/useTransactions'
 import { useCategories } from '@/hooks/useCategories'
@@ -36,6 +36,7 @@ import RulesSection from './RulesSection'
 import { useReviewCount, usePayTransaction, useUnpayTransaction } from '@/hooks/useBills'
 import { cn, outflowAmount } from '@/lib/utils'
 import { CategoryOptions } from '@/lib/categories'
+import { formatBRL, formatBRLShort } from '@/lib/money'
 
 // ---------------------------------------------------------------------------
 const PAYMENT_METHODS = [
@@ -56,11 +57,11 @@ function getCurrentMonth() {
 }
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function formatShortCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatBRLShort(cents)
 }
 
 function formatDate(iso: string) {
@@ -92,7 +93,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const location = useLocation()
   // Outras telas (Painel, Contas) podem abrir esta já filtrada
   const navState = location.state as {
-    month?: string; accountId?: string; categoryId?: string; dependentIds?: string[]; paymentMethod?: string
+    month?: string; accountId?: string; categoryId?: string; dependentIds?: string[]; paymentMethod?: string; openNew?: number
   } | null
   const initialMonth = navState?.month ?? getCurrentMonth()
   const [month, setMonth] = useState(initialMonth)
@@ -107,6 +108,11 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   const [showFilters, setShowFilters] = useState(!!navState?.accountId)
 
   const [modalOpen, setModalOpen] = useState(false)
+  // Botão "+" / "Nova transação" do menu: abre o formulário (de qualquer tela)
+  const openNewSignal = navState?.openNew
+  useEffect(() => {
+    if (openNewSignal) { setEditingTransaction(null); setModalOpen(true) }
+  }, [openNewSignal])
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [transactionToDelete, setTransactionToDelete] = useState<Transaction | null>(null)
@@ -321,11 +327,6 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
           <button onClick={handleOpenCreate}
             className="hidden md:inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-md hover:bg-primary/90 transition active:scale-95">
             <Plus className="h-4 w-4" /> Nova transação
-          </button>
-          {/* Celular: botão flutuante, sempre ao alcance do polegar */}
-          <button onClick={handleOpenCreate} aria-label="Nova transação"
-            className="md:hidden fixed right-4 bottom-20 z-20 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl active:scale-95 transition">
-            <Plus className="h-6 w-6" />
           </button>
         </div>
       </div>
@@ -624,6 +625,9 @@ export default function TransactionsPage() {
   const location = useLocation()
   const initialTab = (location.state as { tab?: TabKey } | null)?.tab ?? 'transactions'
   const [tab, setTab] = useState<TabKey>(initialTab)
+  // "+" do menu com outra aba aberta: volta para a lista para abrir o formulário
+  const openNewSignal = (location.state as { openNew?: number } | null)?.openNew
+  useEffect(() => { if (openNewSignal) setTab('transactions') }, [openNewSignal])
   const { data: reviewCount } = useReviewCount()
 
   return (

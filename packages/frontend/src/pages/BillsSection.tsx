@@ -6,9 +6,10 @@ import { useAccounts } from '@/hooks/useAccounts'
 import { useCategories } from '@/hooks/useCategories'
 import { PayBillModal, PayInvoiceModal } from '@/components/PayModals'
 import { cn } from '@/lib/utils'
+import { formatBRL } from '@/lib/money'
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function dayLabel(dateISO: string, today: string) {

@@ -8,6 +8,7 @@ import { useSetIncome } from '@/hooks/useMutations'
 import { markOnboardingDone } from '@/hooks/useSettings'
 import { patchStoredUser } from '@/hooks/useAuth'
 import type { AccountType } from '@financeiro/shared'
+import { formatBRL } from '@/lib/money'
 
 const input = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30'
 
@@ -18,7 +19,7 @@ function parseCurrency(value: string): number {
 }
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function currentMonth() {

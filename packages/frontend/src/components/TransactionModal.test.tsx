@@ -131,6 +131,7 @@ describe('TransactionModal', () => {
         operationType: 'despesa',
         installmentTotal: 1,
         paymentMethod: 'credito',
+        paid: true,
       })
     })
   })

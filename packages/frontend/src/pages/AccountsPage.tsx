@@ -21,13 +21,14 @@ import {
   Wallet as WalletIcon, CreditCard as CreditCardIcon, Plus, Trash2, Pencil, Receipt, ChevronLeft, ChevronRight,
   Archive, ArchiveRestore, LayoutGrid, Landmark, TrendingUp, ExternalLink, ArrowLeftRight,
 } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function typeInfo(type: string) {
   return ACCOUNT_TYPES.find((t) => t.value === type) ?? ACCOUNT_TYPES[0]
 }
 
 function formatCurrency(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 

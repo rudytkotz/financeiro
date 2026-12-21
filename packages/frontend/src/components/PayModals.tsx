@@ -3,6 +3,7 @@ import type { Account, Transaction } from '@financeiro/shared'
 import { X } from 'lucide-react'
 import AccountSelect from '@/components/AccountSelect'
 import { usePayInvoice, usePayTransaction } from '@/hooks/useBills'
+import { formatBRL } from '@/lib/money'
 
 function todayLocalISO(): string {
   const d = new Date()
@@ -20,7 +21,7 @@ export function inputToCents(value: string): number | null {
 }
 
 function formatCurrency(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useTransactionSearch } from '@/hooks/useAnalytics'
 import { useCategories } from '@/hooks/useCategories'
 import { Search, X } from 'lucide-react'
+import { formatBRL } from '@/lib/money'
 
 function fmt(cents: number) {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return formatBRL(cents)
 }
 function fmtDate(iso: string) {
   return iso.split('-').reverse().join('/')
