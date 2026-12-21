@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Transaction } from '@financeiro/shared'
-import { CheckCheck, Inbox, MessageCircle, Sparkles, Upload } from 'lucide-react'
+import { CheckCheck, Inbox, MessageCircle, Landmark, Sparkles, Upload } from 'lucide-react'
 import { useReview, useReviewBatch, useCreateRule, useApplyRules } from '@/hooks/useBills'
 import { useCategories } from '@/hooks/useCategories'
 import { useDependents } from '@/hooks/useDependents'
@@ -139,6 +139,7 @@ export default function ReviewSection() {
                     <p className="truncate text-sm font-medium text-gray-800">{t.description}</p>
                     <p className="flex items-center gap-1 text-[11px] text-gray-400">
                       {t.source === 'telegram' && <MessageCircle className="h-3 w-3 text-sky-500" aria-label="Telegram" />}
+                      {t.source === 'pluggy' && <Landmark className="h-3 w-3 text-emerald-500" aria-label="Banco (Open Finance)" />}
                       {t.source === 'csv' && <Upload className="h-3 w-3" aria-label="Importado" />}
                       {t.date.slice(8, 10)}/{t.date.slice(5, 7)}{account ? ` · ${account}` : ''}
                     </p>

@@ -106,3 +106,66 @@ export async function downloadBackup() {
 export async function markOnboardingDone() {
   await api.put('/api/onboarding/done')
 }
+
+// --- Bancos conectados (Pluggy, acesso pessoal) ---
+
+export interface PluggyAccountView {
+  id: string
+  itemId: string
+  name: string
+  type: string
+  subtype: string | null
+  number: string | null
+  accountId: string | null
+  lastSyncAt: string | null
+  lastError: string | null
+}
+
+export function usePluggy() {
+  return useQuery<{ enabled: boolean; accounts: PluggyAccountView[] }>({
+    queryKey: ['pluggy'],
+    queryFn: async () => (await api.get('/api/pluggy')).data,
+  })
+}
+
+export function useLinkPluggyItem() {
+  const qc = useQueryClient()
+  return useMutation<PluggyAccountView[], Error, string>({
+    mutationFn: async (itemId) => (await api.post('/api/pluggy/items', { itemId })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pluggy'] }),
+    meta: { successMessage: 'Banco vinculado. Escolha em qual conta cada uma entra.' },
+  })
+}
+
+export function useUnlinkPluggyItem() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (itemId) => { await api.delete(`/api/pluggy/items/${encodeURIComponent(itemId)}`) },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pluggy'] }),
+    meta: { successMessage: 'Banco desvinculado' },
+  })
+}
+
+export function useMapPluggyAccount() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, { id: string; accountId: string | null }>({
+    mutationFn: async ({ id, accountId }) => { await api.put(`/api/pluggy/accounts/${id}`, { accountId }) },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pluggy'] }),
+  })
+}
+
+export function useSyncPluggy() {
+  const qc = useQueryClient()
+  return useMutation<{ created: number; accounts: number; errors: string[] }, Error, void>({
+    mutationFn: async () => (await api.post('/api/pluggy/sync')).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pluggy'] })
+      qc.invalidateQueries({ queryKey: ['transactions'] })
+      qc.invalidateQueries({ queryKey: ['accounts'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['bills'] })
+      qc.invalidateQueries({ queryKey: ['review'] })
+    },
+    meta: { silent: true },
+  })
+}

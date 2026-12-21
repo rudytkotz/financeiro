@@ -8,7 +8,7 @@ import {
   transactions, categories, dependents, imports, income, accounts, investments,
   investmentTransactions, investmentDividends, portfolioSnapshots, allocationTargets,
   recurringTransactions, budgets, budgetCaps, goals, goalContributions, telegramLinks,
-  categorizationRules, debts, importTemplates, priceAlerts,
+  categorizationRules, debts, importTemplates, priceAlerts, pluggyAccounts,
 } from '../db/schema.js'
 import { makeError } from '../lib/errors.js'
 
@@ -38,6 +38,7 @@ export async function deleteUserData(tx: Tx, userId: string, opts: { keepSetup: 
   await tx.delete(portfolioSnapshots).where(eq(portfolioSnapshots.userId, userId))
   await tx.delete(allocationTargets).where(eq(allocationTargets.userId, userId))
   if (!opts.keepTelegram) await tx.delete(telegramLinks).where(eq(telegramLinks.userId, userId))
+  await tx.delete(pluggyAccounts).where(eq(pluggyAccounts.userId, userId))
   await tx.update(accounts).set({ parentAccountId: null }).where(eq(accounts.userId, userId))
   await tx.delete(accounts).where(eq(accounts.userId, userId))
   // Subcategorias primeiro (referência para a mãe)

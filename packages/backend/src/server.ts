@@ -36,6 +36,7 @@ import debtRoutes from './routes/debtRoutes.js'
 import shareRoutes from './routes/shareRoutes.js'
 import securityRoutes from './routes/securityRoutes.js'
 import accountDataRoutes from './routes/accountDataRoutes.js'
+import pluggyRoutes from './routes/pluggyRoutes.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -174,6 +175,7 @@ await app.register(debtRoutes)
 await app.register(shareRoutes)
 await app.register(securityRoutes)
 await app.register(accountDataRoutes)
+await app.register(pluggyRoutes)
 
 // ---------------------------------------------------------------------------
 // Frontend estático (produção)

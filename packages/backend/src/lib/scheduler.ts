@@ -20,6 +20,7 @@ import { materializeDebtsForAllUsers } from '../services/debtService.js'
 import { buildDailyDigest, buildWeeklySummary, buildMonthlyClose } from '../services/notificationService.js'
 import { dispatchToLinked, sendToUser } from '../services/telegramBot.js'
 import { checkPriceAlerts } from '../services/priceAlertService.js'
+import { syncPluggyForAll } from '../services/pluggyService.js'
 
 const SIX_HOURS = 6 * 60 * 60 * 1000
 const TEN_MINUTES = 10 * 60 * 1000
@@ -33,6 +34,8 @@ async function runRecurring(log: (msg: string) => void): Promise<void> {
     if (created > 0) log(`Recorrentes: ${created} lançamento(s) gerado(s) para ${users} usuário(s).`)
     const installments = await materializeDebtsForAllUsers()
     if (installments > 0) log(`Dívidas: ${installments} parcela(s) gerada(s).`)
+    const fromBanks = await syncPluggyForAll().catch((err) => { console.error('Agendador: falha na Pluggy', err); return 0 })
+    if (fromBanks > 0) log(`Bancos (Pluggy): ${fromBanks} lançamento(s) importado(s).`)
   } catch (err) {
     console.error('Agendador: falha ao gerar recorrentes', err)
   }
