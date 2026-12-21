@@ -246,7 +246,9 @@ export default function TransactionModal({
       installmentTotal,
       paymentMethod,
     }
-    if (!isEdit || paid !== (transaction?.paid ?? true)) payload.paid = paid
+    // No cartão, a compra conta como realizada; quem fica a pagar é a fatura
+    const effectivePaid = isCardAccount || (kind !== 'receita' && paymentMethod === 'credito') ? true : paid
+    if (!isEdit || effectivePaid !== (transaction?.paid ?? true)) payload.paid = effectivePaid
 
     const trimmedTags = tags.trim()
     const hasExistingMetadata = Boolean(transaction?.tags || transaction?.attachmentUrl || transaction?.attachmentName)
@@ -482,7 +484,13 @@ export default function TransactionModal({
               </div>
             )}
 
-            {/* Pago / a pagar — interruptor */}
+            {/* Pago / a pagar — no cartão quem é paga é a fatura */}
+            {(isCardAccount || (kind !== 'receita' && paymentMethod === 'credito')) ? (
+              <p className="flex items-start gap-2 rounded-2xl bg-indigo-50 px-4 py-3 text-[12px] text-indigo-800">
+                <CreditCard className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                Compra no cartão: entra na fatura, e você marca como paga a fatura inteira, não cada compra.
+              </p>
+            ) : (
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-gray-50 px-4 py-3">
               <span>
                 <span className="block text-sm font-medium text-gray-800">{kind === 'receita' ? 'Já recebido' : 'Já foi pago'}</span>
@@ -497,6 +505,7 @@ export default function TransactionModal({
               <input type="checkbox" checked={paid} onChange={(e) => { setPaid(e.target.checked); setPaidTouched(true) }} className="peer sr-only" />
               <span aria-hidden="true" className="relative h-6 w-11 flex-shrink-0 rounded-full bg-gray-300 transition peer-checked:bg-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5" />
             </label>
+            )}
 
             {/* Mais opções: tags e comprovante */}
             <div>

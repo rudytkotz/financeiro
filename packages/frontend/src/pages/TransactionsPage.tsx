@@ -21,10 +21,10 @@ import {
   CreditCard, Smartphone, Wallet, Banknote,
   Search, Filter, Plus, X,
   ArrowLeftRight, Upload, Tag, Target, Repeat, Download, Users, MoreHorizontal,
-  CalendarClock, Inbox, Sparkles, CheckCircle2, Clock, List, Table2, ChevronRight,
+  CalendarClock, Inbox, Sparkles, CheckCircle2, Clock, List, Table2, ChevronDown,
 } from 'lucide-react'
-import { categoryIcon, categoryColor } from '@/lib/categoryIcon'
 import { PageSkeleton } from '@/components/Skeleton'
+import TransactionList, { isCardPurchase } from '@/components/TransactionList'
 import { api } from '@/lib/api'
 import { ImportSection } from './ImportPage'
 import { CategoriesSection } from './CategoriesPage'
@@ -287,6 +287,9 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
   async function handleConfirmDelete() { if (!transactionToDelete) return; await deleteMutation.mutateAsync(transactionToDelete.id); setDeleteDialogOpen(false); setTransactionToDelete(null) }
   async function handleConfirmDeleteAll() { await deleteAllMutation.mutateAsync(month); setDeleteAllDialogOpen(false) }
 
+  const [showBreakdown, setShowBreakdown] = useState(() => localStorage.getItem('tx_breakdown') === '1')
+  const toggleBreakdown = () => setShowBreakdown((v) => { localStorage.setItem('tx_breakdown', v ? '0' : '1'); return !v })
+
   const payMutation = usePayTransaction()
   const unpayMutation = useUnpayTransaction()
   const togglePaid = useCallback((t: Transaction) => {
@@ -388,6 +391,14 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
             </button>
           )}
 
+          {(catSummary.length > 0 || depSummary.length > 1) && (
+            <button onClick={toggleBreakdown} aria-expanded={showBreakdown}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-medium text-gray-500 transition hover:bg-gray-100 hover:text-gray-700">
+              {showBreakdown ? 'Esconder resumo por categoria e pessoa' : 'Ver resumo por categoria e pessoa'}
+              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', showBreakdown && 'rotate-180')} />
+            </button>
+          )}
+          {showBreakdown && (<>
           {/* Por categoria */}
           {catSummary.length > 0 && (
             <div className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
@@ -459,6 +470,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
               </div>
             </div>
           )}
+          </>)}
         </div>
       )}
 
@@ -569,7 +581,7 @@ function TransactionsSection({ onGoToImport }: { onGoToImport?: () => void }) {
           )}
         </div>
       ) : view === 'lista' ? (
-        <TransactionDayList
+        <TransactionList
           transactions={transactions}
           cats={categories ?? []} deps={dependents ?? []} accs={accounts ?? []}
           onOpen={handleOpenEdit} onTogglePaid={togglePaid}
@@ -730,7 +742,8 @@ interface RP {
 }
 
 /** Selo clicável de status: pago (✓) ou a pagar (relógio). */
-function PaidToggle({ t, onToggle }: { t: Transaction; onToggle: (t: Transaction) => void }) {
+function PaidToggle({ t, onToggle, accs }: { t: Transaction; onToggle: (t: Transaction) => void; accs: Account[] }) {
+  if (isCardPurchase(t, new Map(accs.map((a) => [a.id, a])))) return <CreditCard className="h-3.5 w-3.5 text-indigo-400" aria-label="Compra no cartão (paga na fatura)" />
   const receita = t.kind === 'receita'
   const paid = t.paid !== false
   const label = paid ? (receita ? 'Recebido' : 'Pago') : (receita ? 'A receber' : 'A pagar')
@@ -767,7 +780,7 @@ function DeskRow({ t, odd, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, 
   return (
     <tr className={`group transition-colors ${odd ? 'bg-gray-50/30' : ''} hover:bg-primary/[0.02]`}>
       <td className="px-4 py-3 text-xs font-medium text-gray-400 whitespace-nowrap">
-        <span className="inline-flex items-center gap-1"><PaidToggle t={t} onToggle={onTogglePaid} />{formatDate(t.date)}</span>
+        <span className="inline-flex items-center gap-1"><PaidToggle t={t} onToggle={onTogglePaid} accs={accs} />{formatDate(t.date)}</span>
       </td>
       <td className="px-4 py-3">
         <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)}
@@ -874,7 +887,7 @@ function MobCard({ t, cats, deps, accs, onDesc, onCat, onAmt, onPm, onAcc, onDel
         <div className="flex items-center gap-2">
           <div className={`rounded-lg ${pm.bg} p-1.5`}><Icon className={`h-4 w-4 ${pm.color}`} /></div>
           <div className="flex flex-col">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400"><PaidToggle t={t} onToggle={onTogglePaid} />{formatDate(t.date)}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400"><PaidToggle t={t} onToggle={onTogglePaid} accs={accs} />{formatDate(t.date)}</span>
             {t.installmentCurrent && t.installmentTotal && (
               <span className={`text-[9px] font-bold ${
                 t.installmentCurrent === t.installmentTotal
@@ -969,112 +982,6 @@ function MoreMenu({ items }: { items: { label: string; icon: typeof Download; on
           </div>
         </>
       )}
-    </div>
-  )
-}
-
-// ===========================================================================
-// LISTA POR DIA (estilo app de banco)
-// ===========================================================================
-const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
-const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
-
-function isoToday(offsetDays = 0) {
-  const d = new Date()
-  d.setDate(d.getDate() + offsetDays)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function dayLabel(iso: string) {
-  if (iso === isoToday()) return 'Hoje'
-  if (iso === isoToday(-1)) return 'Ontem'
-  if (iso === isoToday(1)) return 'Amanhã'
-  const [y, m, d] = iso.split('-').map(Number)
-  const wd = WEEKDAYS[new Date(y, m - 1, d).getDay()]
-  return `${wd.charAt(0).toUpperCase()}${wd.slice(1)}, ${d} de ${MONTHS_LONG[m - 1]}`
-}
-
-function TransactionDayList({ transactions, cats, deps, accs, onOpen, onTogglePaid }: {
-  transactions: Transaction[]; cats: Category[]; deps: Dependent[]; accs: Account[]
-  onOpen: (t: Transaction) => void; onTogglePaid: (t: Transaction) => void
-}) {
-  // Agrupa por dia, do mais recente para o mais antigo
-  const groups = useMemo(() => {
-    const map = new Map<string, Transaction[]>()
-    for (const t of [...transactions].sort((a, b) => b.date.localeCompare(a.date))) {
-      const arr = map.get(t.date) ?? []
-      arr.push(t)
-      map.set(t.date, arr)
-    }
-    return [...map.entries()]
-  }, [transactions])
-  const catById = useMemo(() => new Map(cats.map((c) => [c.id, c])), [cats])
-  const depById = useMemo(() => new Map(deps.map((d) => [d.id, d.name])), [deps])
-  const accById = useMemo(() => new Map(accs.map((a) => [a.id, a.name])), [accs])
-
-  return (
-    <div className="space-y-5 pb-4">
-      {groups.map(([date, items]) => {
-        const dayTotal = items.reduce((acc, t) => acc + outflowAmount(t), 0)
-        return (
-          <section key={date}>
-            <div className="mb-1.5 flex items-baseline justify-between px-1">
-              <h3 className="text-xs font-semibold text-gray-500">{dayLabel(date)}</h3>
-              <span className={cn('text-xs font-medium tabular', dayTotal > 0 ? 'text-gray-500' : 'text-emerald-600')}>
-                {dayTotal > 0 ? '−' : '+'} {formatCurrency(Math.abs(dayTotal))}
-              </span>
-            </div>
-            <ul className="divide-y divide-gray-50 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-              {items.map((t) => {
-                const cat = t.categoryId ? catById.get(t.categoryId) : undefined
-                const Icon = categoryIcon(cat?.name)
-                const color = categoryColor(cat?.name, cat?.color)
-                const out = outflowAmount(t)
-                const pending = t.paid === false
-                const meta = [
-                  cat?.name ?? 'Sem categoria',
-                  t.accountId ? accById.get(t.accountId) : null,
-                  t.dependentId ? depById.get(t.dependentId) : null,
-                ].filter(Boolean).join(' · ')
-                return (
-                  <li key={t.id}>
-                    <div className="group flex items-center gap-3 px-3 py-3 transition hover:bg-gray-50 sm:px-4">
-                      <button onClick={() => onOpen(t)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Editar ${t.description}`}>
-                        <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full" style={{ background: `${color}1f`, color }}>
-                          <Icon className="h-[18px] w-[18px]" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5">
-                            <span className="truncate text-sm font-medium text-gray-900">{t.description}</span>
-                            {t.installmentCurrent && t.installmentTotal && (
-                              <span className="flex-shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">{t.installmentCurrent}/{t.installmentTotal}</span>
-                            )}
-                          </span>
-                          <span className="mt-0.5 block truncate text-xs text-gray-400">{meta}</span>
-                        </span>
-                      </button>
-                      <span className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                        <span className={cn('text-sm font-semibold tabular', out < 0 ? 'text-emerald-600' : 'text-gray-900')}>
-                          {out < 0 ? '+ ' : '− '}{formatCurrency(Math.abs(out))}
-                        </span>
-                        <button onClick={() => onTogglePaid(t)}
-                          title={pending ? 'Marcar como pago hoje' : 'Voltar para pendente'}
-                          className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium transition',
-                            pending ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'text-gray-400 hover:bg-gray-100')}>
-                          {pending
-                            ? <><Clock className="h-3 w-3" />{t.kind === 'receita' ? 'A receber' : 'A pagar'}</>
-                            : <><CheckCircle2 className="h-3 w-3 text-emerald-500" />{t.kind === 'receita' ? 'Recebido' : 'Pago'}</>}
-                        </button>
-                      </span>
-                      <ChevronRight className="hidden h-4 w-4 flex-shrink-0 text-gray-300 group-hover:text-gray-500 sm:block" />
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )
-      })}
     </div>
   )
 }
